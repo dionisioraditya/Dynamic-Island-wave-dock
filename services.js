@@ -1,6 +1,7 @@
 'use strict';
 
-const { Gio, GLib, NM, UPowerGlib } = imports.gi;
+const { Gio, GLib, NM, Shell, UPowerGlib } = imports.gi;
+const Main = imports.ui.main;
 const Signals = imports.signals;
 const Volume = imports.ui.status.volume;
 
@@ -510,6 +511,71 @@ var SystemServices = class SystemServices {
         const entry = this._getTargetEntry(busName);
         if (entry)
             entry.proxy.PreviousRemote(() => {});
+    }
+
+    activateMediaPlayer(busName) {
+        const key = busName || this._activeMprisBus;
+        if (!key)
+            return;
+
+        const playerName = key.replace(MPRIS_PREFIX, '').split('.')[0].toLowerCase();
+
+        const activateByAppOrClass = () => {
+            const tracker = Shell.WindowTracker.get_default();
+            const windows = global.get_window_actors()
+                .map(a => a.meta_window)
+                .filter(w => w && !w.skip_taskbar);
+
+            const byClass = windows.find(w => {
+                const wmClass = (w.get_wm_class() || '').toLowerCase();
+                const app = tracker.get_window_app(w);
+                const appId = app ? app.get_id().toLowerCase() : '';
+                const appName = app ? app.get_name().toLowerCase() : '';
+                return wmClass.includes(playerName) ||
+                    appId.includes(playerName) ||
+                    appName.includes(playerName);
+            });
+            if (byClass) {
+                Main.activateWindow(byClass);
+                return;
+            }
+
+            const running = Shell.AppSystem.get_default().get_running();
+            const matchedApp = running.find(app =>
+                app.get_id().toLowerCase().includes(playerName) ||
+                app.get_name().toLowerCase().includes(playerName)
+            );
+            if (matchedApp)
+                matchedApp.activate();
+        };
+
+        if (!this._dbusProxy) {
+            activateByAppOrClass();
+            return;
+        }
+
+        this._dbusProxy.call(
+            'GetConnectionUnixProcessID',
+            new GLib.Variant('(s)', [key]),
+            Gio.DBusCallFlags.NONE,
+            -1,
+            null,
+            (proxy, res) => {
+                if (this._destroyed)
+                    return;
+                try {
+                    const [pid] = proxy.call_finish(res).deep_unpack();
+                    const win = global.get_window_actors()
+                        .map(a => a.meta_window)
+                        .find(w => w && !w.skip_taskbar && w.get_pid() === pid);
+                    if (win) {
+                        Main.activateWindow(win);
+                        return;
+                    }
+                } catch (_e) {}
+                activateByAppOrClass();
+            }
+        );
     }
 
     destroy() {

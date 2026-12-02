@@ -226,11 +226,21 @@
 
 .island-media-card {
     spacing: 10px;
-    padding: 10px;
+    padding: 8px 10px;
     border-radius: 16px;
     background-gradient-direction: vertical;
     background-gradient-start: rgba(255, 255, 255, 0.14);
     background-gradient-end: rgba(16, 20, 28, 0.24);
+}
+
+.island-media-launch-btn {
+    padding: 2px 4px 2px 2px;
+    border-radius: 12px;
+    background-color: transparent;
+}
+
+.island-media-launch-btn:hover {
+    background-color: rgba(255, 255, 255, 0.10);
 }
 
 .island-media-art {

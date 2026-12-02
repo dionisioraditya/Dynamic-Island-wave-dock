@@ -1162,6 +1162,19 @@ var DynamicIsland = class DynamicIsland {
             vertical: false,
             width: MEDIA_CARD_WIDTH,
         });
+
+        const launchBtn = new St.Button({
+            style_class: 'island-media-launch-btn',
+            can_focus: true,
+            x_expand: true,
+            reactive: Boolean(busName),
+        });
+        const launchBox = new St.BoxLayout({
+            vertical: false,
+            y_align: Clutter.ActorAlign.CENTER,
+            style: 'spacing: 10px;',
+        });
+
         const art = new St.Bin({
             style_class: 'island-media-art',
             child: new St.Icon({ icon_name: 'audio-x-generic-symbolic', icon_size: 24 }),
@@ -1185,6 +1198,16 @@ var DynamicIsland = class DynamicIsland {
         artist.clutter_text.ellipsize = Pango.EllipsizeMode.END;
         metaBox.add_child(title);
         metaBox.add_child(artist);
+
+        launchBox.add_child(art);
+        launchBox.add_child(metaBox);
+        launchBtn.set_child(launchBox);
+        if (busName) {
+            launchBtn.connect('clicked', () => {
+                this.collapse();
+                this._services.activateMediaPlayer(busName);
+            });
+        }
 
         const makeCtrl = (iconName, onClick) => {
             const btn = new St.Button({
@@ -1216,8 +1239,7 @@ var DynamicIsland = class DynamicIsland {
         controls.add_child(playBtn);
         controls.add_child(nextBtn);
 
-        card.add_child(art);
-        card.add_child(metaBox);
+        card.add_child(launchBtn);
         card.add_child(controls);
 
         return { card, art, title, artist, playBtn, lastArtUrl: null };
