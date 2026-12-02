@@ -17,24 +17,58 @@ var LiquidGlassDock = class LiquidGlassDock {
     constructor(themeManager) {
         this._themeManager = themeManager;
         this._hooks = new Map();
+        this._labels = new Set();
         this._uiGroupSignalId = 0;
         this._themeSignalId = 0;
 
         if (this._themeManager) {
             this._themeSignalId = this._themeManager.connect('changed', () => {
                 this._repaintAll();
+                this._applyLabelThemeAll();
             });
         }
 
         this._uiGroupSignalId = Main.uiGroup.connect('actor-added', (_group, actor) => {
             if (this._isDashContainer(actor))
                 this._hookDock(actor);
+            else if (this._isDashLabel(actor))
+                this._hookLabel(actor);
         });
 
         Main.uiGroup.get_children().forEach(actor => {
             if (this._isDashContainer(actor))
                 this._hookDock(actor);
+            else if (this._isDashLabel(actor))
+                this._hookLabel(actor);
         });
+    }
+
+    _isDashLabel(actor) {
+        return actor &&
+            typeof actor.has_style_class_name === 'function' &&
+            actor.has_style_class_name('dash-label');
+    }
+
+    _hookLabel(label) {
+        if (this._labels.has(label))
+            return;
+        this._labels.add(label);
+        if (this._themeManager)
+            label.set_style(this._themeManager.getTooltipStyle());
+        label.connect('destroy', () => {
+            this._labels.delete(label);
+        });
+    }
+
+    _applyLabelThemeAll() {
+        if (!this._themeManager)
+            return;
+        const style = this._themeManager.getTooltipStyle();
+        for (const label of this._labels) {
+            try {
+                label.set_style(style);
+            } catch (_e) {}
+        }
     }
 
     _isDashContainer(actor) {
@@ -299,5 +333,11 @@ var LiquidGlassDock = class LiquidGlassDock {
         }
         for (const container of Array.from(this._hooks.keys()))
             this._unhookDock(container);
+        for (const label of Array.from(this._labels)) {
+            try {
+                label.set_style(null);
+            } catch (_e) {}
+        }
+        this._labels.clear();
     }
 };

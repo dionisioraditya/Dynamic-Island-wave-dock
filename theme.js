@@ -228,6 +228,21 @@ var ThemeManager = class ThemeManager {
         };
     }
 
+    getTooltipStyle() {
+        const t = this._theme;
+        const mainAlpha = clamp(t.transparency, 0.10, 0.96);
+        const baseExtras = 'border-radius: 999px; border: 1px solid rgba(255, 255, 255, 0.22); box-shadow: none;';
+
+        if (!t.gradient) {
+            return `background-color: ${rgbaStr(t.color1, mainAlpha)}; ${baseExtras}`;
+        }
+
+        const startAlpha = clamp(mainAlpha * 0.55, 0.08, 0.92);
+        return `background-gradient-direction: vertical; ` +
+               `background-gradient-start: ${rgbaStr(t.color1, startAlpha)}; ` +
+               `background-gradient-end: ${rgbaStr(t.color2, mainAlpha)}; ${baseExtras}`;
+    }
+
     destroy() {
         if (this._saveTimerId) {
             GLib.source_remove(this._saveTimerId);
