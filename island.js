@@ -29,6 +29,8 @@ var DynamicIsland = class DynamicIsland {
         this._serviceSignals = [];
         this._themeSignalId = 0;
         this._screencastSignalId = 0;
+        this._notifSignalId = 0;
+        this._origDateMenuSource = null;
         this._recTimerId = 0;
         this._recStartTime = 0;
         this._stageCaptureId = 0;
@@ -262,6 +264,12 @@ var DynamicIsland = class DynamicIsland {
             y_align: Clutter.ActorAlign.CENTER,
         });
 
+        this._notifIcon = new St.Icon({
+            icon_name: 'preferences-system-notifications-symbolic',
+            icon_size: 13,
+            style_class: 'island-notif-icon',
+            visible: false,
+        });
         this._wifiIcon = new St.Icon({
             icon_name: 'network-wireless-signal-excellent-symbolic',
             icon_size: 14,
@@ -290,6 +298,7 @@ var DynamicIsland = class DynamicIsland {
         this._batBox.add_child(this._batIcon);
         this._batBox.add_child(this._batLabel);
 
+        this._statusGroup.add_child(this._notifIcon);
         this._statusGroup.add_child(this._wifiIcon);
         this._statusGroup.add_child(this._volIcon);
         this._statusGroup.add_child(this._batBox);
@@ -307,17 +316,38 @@ var DynamicIsland = class DynamicIsland {
             opacity: 0,
         });
 
-        // 1. Header row: Full date + Quick actions (Overview, Settings, Lock, Edit Theme)
+        // 1. Header row: Clickable Date (opens Calendar & Notifications) + Quick actions
         const headerRow = new St.BoxLayout({
             style_class: 'island-exp-header',
             vertical: false,
         });
+
+        this._expDateBtn = new St.Button({
+            style_class: 'island-exp-date-btn',
+            can_focus: true,
+            x_expand: true,
+            x_align: Clutter.ActorAlign.START,
+            y_align: Clutter.ActorAlign.CENTER,
+        });
+        const expDateBox = new St.BoxLayout({
+            vertical: false,
+            y_align: Clutter.ActorAlign.CENTER,
+            style: 'spacing: 6px;',
+        });
+        const expCalIcon = new St.Icon({
+            icon_name: 'x-office-calendar-symbolic',
+            icon_size: 14,
+            style_class: 'island-exp-cal-icon',
+        });
         this._expDateLabel = new St.Label({
             style_class: 'island-exp-date',
             text: '',
-            x_expand: true,
             y_align: Clutter.ActorAlign.CENTER,
         });
+        expDateBox.add_child(expCalIcon);
+        expDateBox.add_child(this._expDateLabel);
+        this._expDateBtn.set_child(expDateBox);
+        this._expDateBtn.connect('clicked', () => this._openDateMenu());
 
         const makeHeaderIconBtn = (iconName, onClick) => {
             const btn = new St.Button({
@@ -328,6 +358,9 @@ var DynamicIsland = class DynamicIsland {
             return btn;
         };
 
+        this._notifBtn = makeHeaderIconBtn('preferences-system-notifications-symbolic', () => {
+            this._openDateMenu();
+        });
         const overviewBtn = makeHeaderIconBtn('focus-windows-symbolic', () => {
             this.collapse();
             Main.overview.toggle();
@@ -345,7 +378,8 @@ var DynamicIsland = class DynamicIsland {
             this._setThemeMode(!this._themeMode);
         });
 
-        headerRow.add_child(this._expDateLabel);
+        headerRow.add_child(this._expDateBtn);
+        headerRow.add_child(this._notifBtn);
         headerRow.add_child(overviewBtn);
         headerRow.add_child(settingsBtn);
         headerRow.add_child(lockBtn);
@@ -965,6 +999,12 @@ var DynamicIsland = class DynamicIsland {
                 () => this._syncScreencast()
             );
         }
+        const dateMenu = Main.panel.statusArea.dateMenu;
+        if (dateMenu && dateMenu._indicator) {
+            this._notifSignalId = dateMenu._indicator.connect('notify::visible', () => {
+                this._syncNotifications();
+            });
+        }
     }
 
     _syncAll() {
@@ -976,6 +1016,31 @@ var DynamicIsland = class DynamicIsland {
         this._syncBluetooth();
         this._syncMedia();
         this._syncScreencast();
+        this._syncNotifications();
+    }
+
+    _syncNotifications() {
+        const dateMenu = Main.panel.statusArea.dateMenu;
+        const hasUnread = Boolean(dateMenu && dateMenu._indicator && dateMenu._indicator.visible);
+        this._notifIcon.visible = hasUnread;
+        if (hasUnread)
+            this._notifBtn.add_style_class_name('has-notif');
+        else
+            this._notifBtn.remove_style_class_name('has-notif');
+        this._reposition();
+    }
+
+    _openDateMenu() {
+        const dateMenu = Main.panel.statusArea.dateMenu;
+        if (!dateMenu || !dateMenu.menu)
+            return;
+        if (!this._origDateMenuSource)
+            this._origDateMenuSource = dateMenu.menu.sourceActor;
+        dateMenu.menu.sourceActor = this._collapsedRow;
+        if (dateMenu.menu._boxPointer)
+            dateMenu.menu._boxPointer.setPosition(this._collapsedRow, 0.5);
+        this.collapse();
+        dateMenu.menu.open(true);
     }
 
     _syncScreencast() {
@@ -1376,6 +1441,18 @@ var DynamicIsland = class DynamicIsland {
         if (Main.screenshotUI && this._screencastSignalId) {
             Main.screenshotUI.disconnect(this._screencastSignalId);
             this._screencastSignalId = 0;
+        }
+
+        const dateMenu = Main.panel.statusArea.dateMenu;
+        if (dateMenu && dateMenu._indicator && this._notifSignalId) {
+            dateMenu._indicator.disconnect(this._notifSignalId);
+            this._notifSignalId = 0;
+        }
+        if (this._origDateMenuSource && dateMenu && dateMenu.menu) {
+            dateMenu.menu.sourceActor = this._origDateMenuSource;
+            if (dateMenu.menu._boxPointer)
+                dateMenu.menu._boxPointer.setPosition(this._origDateMenuSource, 0.5);
+            this._origDateMenuSource = null;
         }
 
         if (this._recTimerId) {

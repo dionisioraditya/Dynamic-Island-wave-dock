@@ -132,6 +132,10 @@
     color: rgba(250, 252, 255, 0.94);
 }
 
+.island-notif-icon {
+    color: #93c5fd;
+}
+
 .island-battery-pill {
     spacing: 3px;
 }
@@ -158,10 +162,29 @@
     padding: 0 2px;
 }
 
+.island-exp-date-btn {
+    padding: 4px 8px;
+    border-radius: 999px;
+    background-color: transparent;
+}
+
+.island-exp-date-btn:hover {
+    background-color: rgba(255, 255, 255, 0.16);
+}
+
+.island-exp-cal-icon {
+    color: rgba(245, 248, 255, 0.85);
+}
+
 .island-exp-date {
     font-size: 12px;
     font-weight: 600;
-    color: rgba(245, 248, 255, 0.90);
+    color: rgba(245, 248, 255, 0.92);
+}
+
+.island-header-action-btn.has-notif {
+    background-color: rgba(96, 165, 250, 0.36);
+    color: #dbeafe;
 }
 
 .island-header-action-btn {
