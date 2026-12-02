@@ -664,6 +664,43 @@
 }
 
 /* ==========================================================================
+   Power Options Sub-view
+   ========================================================================== */
+
+.island-power-pill {
+    padding: 12px 10px;
+    border-radius: 14px;
+    background-color: rgba(255, 255, 255, 0.14);
+    color: #f8fafc;
+}
+
+.island-power-pill:hover {
+    background-color: rgba(255, 255, 255, 0.24);
+}
+
+.island-power-pill.warn {
+    background-color: rgba(245, 158, 11, 0.28);
+}
+
+.island-power-pill.warn:hover {
+    background-color: rgba(245, 158, 11, 0.48);
+}
+
+.island-power-pill.danger {
+    background-color: rgba(239, 68, 68, 0.34);
+}
+
+.island-power-pill.danger:hover {
+    background-color: rgba(239, 68, 68, 0.56);
+}
+
+.island-power-label {
+    font-size: 12px;
+    font-weight: 700;
+    color: #ffffff;
+}
+
+/* ==========================================================================
    Liquid Glass Bottom Dock (padding prevents DashSlideContainer clip on hover)
    ========================================================================== */
 

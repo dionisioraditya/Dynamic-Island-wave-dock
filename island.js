@@ -383,6 +383,9 @@ var DynamicIsland = class DynamicIsland {
             this.collapse();
             SystemActions.getDefault().activateLockScreen();
         });
+        this._powerBtn = makeHeaderIconBtn('system-shutdown-symbolic', () => {
+            this._setViewMode(this._viewMode === 'power' ? 'main' : 'power');
+        });
         this._editThemeBtn = makeHeaderIconBtn('document-edit-symbolic', () => {
             this._setViewMode(this._viewMode === 'theme' ? 'main' : 'theme');
         });
@@ -392,6 +395,7 @@ var DynamicIsland = class DynamicIsland {
         headerRow.add_child(overviewBtn);
         headerRow.add_child(settingsBtn);
         headerRow.add_child(lockBtn);
+        headerRow.add_child(this._powerBtn);
         headerRow.add_child(this._editThemeBtn);
 
         this._mainView = new St.BoxLayout({
@@ -512,11 +516,66 @@ var DynamicIsland = class DynamicIsland {
 
         this._buildThemeView();
         this._buildCalendarView();
+        this._buildPowerView();
 
         this._expandedBody.add_child(headerRow);
         this._expandedBody.add_child(this._mainView);
         this._expandedBody.add_child(this._themeView);
         this._expandedBody.add_child(this._calendarView);
+        this._expandedBody.add_child(this._powerView);
+    }
+
+    _buildPowerView() {
+        this._powerView = new St.BoxLayout({
+            style_class: 'island-subview',
+            vertical: true,
+            visible: false,
+        });
+
+        const makePowerBtn = (iconName, labelText, extraClass, actionFn) => {
+            const btn = new St.Button({
+                style_class: `island-power-pill ${extraClass || ''}`,
+                x_expand: true,
+                can_focus: true,
+            });
+            const box = new St.BoxLayout({
+                vertical: false,
+                y_align: Clutter.ActorAlign.CENTER,
+                x_align: Clutter.ActorAlign.CENTER,
+                style: 'spacing: 8px;',
+            });
+            box.add_child(new St.Icon({ icon_name: iconName, icon_size: 16 }));
+            box.add_child(new St.Label({
+                text: labelText,
+                style_class: 'island-power-label',
+                y_align: Clutter.ActorAlign.CENTER,
+            }));
+            btn.set_child(box);
+            btn.connect('clicked', () => {
+                this.collapse();
+                actionFn();
+            });
+            return btn;
+        };
+
+        const row1 = new St.BoxLayout({ style_class: 'island-toggles-row', vertical: false });
+        row1.add_child(makePowerBtn('media-playback-pause-symbolic', 'Suspend', '', () => {
+            SystemActions.getDefault().activateSuspend();
+        }));
+        row1.add_child(makePowerBtn('system-log-out-symbolic', 'Log Out', '', () => {
+            SystemActions.getDefault().activateLogout();
+        }));
+
+        const row2 = new St.BoxLayout({ style_class: 'island-toggles-row', vertical: false });
+        row2.add_child(makePowerBtn('system-reboot-symbolic', 'Restart', 'warn', () => {
+            SystemActions.getDefault().activateRestart();
+        }));
+        row2.add_child(makePowerBtn('system-shutdown-symbolic', 'Power Off', 'danger', () => {
+            SystemActions.getDefault().activatePowerOff();
+        }));
+
+        this._powerView.add_child(row1);
+        this._powerView.add_child(row2);
     }
 
     _buildCalendarView() {
@@ -1050,11 +1109,12 @@ var DynamicIsland = class DynamicIsland {
     }
 
     _setViewMode(mode) {
-        const nextMode = (mode === 'theme' || mode === 'calendar') ? mode : 'main';
+        const nextMode = (mode === 'theme' || mode === 'calendar' || mode === 'power') ? mode : 'main';
         this._viewMode = nextMode;
         this._mainView.visible = nextMode === 'main';
         this._themeView.visible = nextMode === 'theme';
         this._calendarView.visible = nextMode === 'calendar';
+        this._powerView.visible = nextMode === 'power';
 
         if (nextMode === 'theme') {
             this._editThemeBtn.add_style_class_name('active');
@@ -1062,6 +1122,11 @@ var DynamicIsland = class DynamicIsland {
         } else {
             this._editThemeBtn.remove_style_class_name('active');
         }
+
+        if (nextMode === 'power')
+            this._powerBtn.add_style_class_name('active');
+        else
+            this._powerBtn.remove_style_class_name('active');
 
         if (nextMode === 'calendar') {
             this._notifBtn.add_style_class_name('active');
