@@ -9,6 +9,7 @@ const { THEME_PRESETS, hslToRgb } = Me.imports.theme;
 
 const COLLAPSED_MAX_WIDTH = 400;
 const EXPANDED_WIDTH = 420;
+const MEDIA_CARD_WIDTH = EXPANDED_WIDTH - 28;
 const TOP_MARGIN = 8;
 const ANIM_DURATION = 240;
 
@@ -41,7 +42,10 @@ var DynamicIsland = class DynamicIsland {
         this._panelBoxShowId = 0;
         this._panelShowId = 0;
         this._updatingSliders = false;
-        this._lastArtUrl = null;
+        this._mediaCards = new Map();
+        this._mediaOrder = [];
+        this._mediaIndex = 0;
+        this._lastMediaScrollTime = 0;
         this._lastTimeText = null;
         this._lastShortDateText = null;
         this._lastFullDateText = null;
@@ -421,52 +425,42 @@ var DynamicIsland = class DynamicIsland {
         this._recBanner.add_child(this._recBannerLabel);
         this._recBanner.add_child(recBannerStopBtn);
 
-        // 2. Media Player Card
-        const mediaCard = new St.BoxLayout({
-            style_class: 'island-media-card',
-            vertical: false,
-        });
-        this._mediaArt = new St.Bin({
-            style_class: 'island-media-art',
-            child: new St.Icon({ icon_name: 'audio-x-generic-symbolic', icon_size: 24 }),
-        });
-
-        const mediaMetaBox = new St.BoxLayout({
-            style_class: 'island-media-meta',
+        // 2. Horizontal Scrollable Media Player Carousel
+        this._mediaSection = new St.BoxLayout({
+            style_class: 'island-media-section',
             vertical: true,
-            x_expand: true,
-            y_align: Clutter.ActorAlign.CENTER,
         });
-        this._mediaTitle = new St.Label({
-            style_class: 'island-media-title',
-            text: 'No Media Playing',
-        });
-        this._mediaTitle.clutter_text.ellipsize = Pango.EllipsizeMode.END;
-        this._mediaArtist = new St.Label({
-            style_class: 'island-media-artist',
-            text: 'Spotify or browser audio will appear here',
-        });
-        this._mediaArtist.clutter_text.ellipsize = Pango.EllipsizeMode.END;
-        mediaMetaBox.add_child(this._mediaTitle);
-        mediaMetaBox.add_child(this._mediaArtist);
 
-        const mediaControls = new St.BoxLayout({
-            style_class: 'island-media-controls',
+        this._mediaViewport = new St.Widget({
+            style_class: 'island-media-viewport',
+            layout_manager: new Clutter.BinLayout(),
+            width: MEDIA_CARD_WIDTH,
+            clip_to_allocation: true,
+            reactive: true,
+        });
+        this._mediaTrack = new St.BoxLayout({
+            style_class: 'island-media-track',
             vertical: false,
-            y_align: Clutter.ActorAlign.CENTER,
+            x_align: Clutter.ActorAlign.START,
         });
-        const prevBtn = makeHeaderIconBtn('media-skip-backward-symbolic', () => this._services.mediaPrevious());
-        this._playPauseBtn = makeHeaderIconBtn('media-playback-start-symbolic', () => this._services.mediaPlayPause());
-        this._playPauseBtn.add_style_class_name('island-play-btn');
-        const nextBtn = makeHeaderIconBtn('media-skip-forward-symbolic', () => this._services.mediaNext());
+        this._mediaViewport.add_child(this._mediaTrack);
 
-        mediaControls.add_child(prevBtn);
-        mediaControls.add_child(this._playPauseBtn);
-        mediaControls.add_child(nextBtn);
+        this._mediaViewport.connect('scroll-event', (_actor, event) => {
+            return this._onMediaScroll(event);
+        });
 
-        mediaCard.add_child(this._mediaArt);
-        mediaCard.add_child(mediaMetaBox);
-        mediaCard.add_child(mediaControls);
+        this._mediaDotsBox = new St.BoxLayout({
+            style_class: 'island-media-dots',
+            vertical: false,
+            x_align: Clutter.ActorAlign.CENTER,
+            visible: false,
+        });
+
+        this._mediaSection.add_child(this._mediaViewport);
+        this._mediaSection.add_child(this._mediaDotsBox);
+
+        this._placeholderMediaCard = this._createMediaCard(null);
+        this._mediaTrack.add_child(this._placeholderMediaCard.card);
 
         // 3. Quick Toggles Grid (Wi-Fi, Bluetooth, Audio)
         const togglesRow = new St.BoxLayout({
@@ -507,7 +501,7 @@ var DynamicIsland = class DynamicIsland {
         slidersBox.add_child(this._brightSliderRow.row);
 
         this._mainView.add_child(this._recBanner);
-        this._mainView.add_child(mediaCard);
+        this._mainView.add_child(this._mediaSection);
         this._mainView.add_child(togglesRow);
         this._mainView.add_child(slidersBox);
 
@@ -1162,6 +1156,128 @@ var DynamicIsland = class DynamicIsland {
         }
     }
 
+    _createMediaCard(busName) {
+        const card = new St.BoxLayout({
+            style_class: 'island-media-card',
+            vertical: false,
+            width: MEDIA_CARD_WIDTH,
+        });
+        const art = new St.Bin({
+            style_class: 'island-media-art',
+            child: new St.Icon({ icon_name: 'audio-x-generic-symbolic', icon_size: 24 }),
+        });
+
+        const metaBox = new St.BoxLayout({
+            style_class: 'island-media-meta',
+            vertical: true,
+            x_expand: true,
+            y_align: Clutter.ActorAlign.CENTER,
+        });
+        const title = new St.Label({
+            style_class: 'island-media-title',
+            text: 'No Media Playing',
+        });
+        title.clutter_text.ellipsize = Pango.EllipsizeMode.END;
+        const artist = new St.Label({
+            style_class: 'island-media-artist',
+            text: 'Spotify or browser audio will appear here',
+        });
+        artist.clutter_text.ellipsize = Pango.EllipsizeMode.END;
+        metaBox.add_child(title);
+        metaBox.add_child(artist);
+
+        const makeCtrl = (iconName, onClick) => {
+            const btn = new St.Button({
+                style_class: 'island-header-action-btn',
+                child: new St.Icon({ icon_name: iconName, icon_size: 15 }),
+            });
+            btn.connect('clicked', onClick);
+            return btn;
+        };
+
+        const controls = new St.BoxLayout({
+            style_class: 'island-media-controls',
+            vertical: false,
+            y_align: Clutter.ActorAlign.CENTER,
+        });
+        const prevBtn = makeCtrl('media-skip-backward-symbolic', () => this._services.mediaPrevious(busName));
+        const playBtn = makeCtrl('media-playback-start-symbolic', () => this._services.mediaPlayPause(busName));
+        playBtn.add_style_class_name('island-play-btn');
+        const nextBtn = makeCtrl('media-skip-forward-symbolic', () => this._services.mediaNext(busName));
+
+        if (!busName) {
+            prevBtn.reactive = false;
+            playBtn.reactive = false;
+            nextBtn.reactive = false;
+            controls.opacity = 110;
+        }
+
+        controls.add_child(prevBtn);
+        controls.add_child(playBtn);
+        controls.add_child(nextBtn);
+
+        card.add_child(art);
+        card.add_child(metaBox);
+        card.add_child(controls);
+
+        return { card, art, title, artist, playBtn, lastArtUrl: null };
+    }
+
+    _onMediaScroll(event) {
+        const count = this._mediaOrder.length;
+        if (count <= 1)
+            return Clutter.EVENT_PROPAGATE;
+
+        const now = GLib.get_monotonic_time();
+        if (now - this._lastMediaScrollTime < 180000) // 180ms debounce per step
+            return Clutter.EVENT_STOP;
+
+        const dir = event.get_scroll_direction();
+        let step = 0;
+        if (dir === Clutter.ScrollDirection.RIGHT || dir === Clutter.ScrollDirection.DOWN)
+            step = 1;
+        else if (dir === Clutter.ScrollDirection.LEFT || dir === Clutter.ScrollDirection.UP)
+            step = -1;
+        else if (dir === Clutter.ScrollDirection.SMOOTH) {
+            const [dx, dy] = event.get_scroll_delta();
+            const dominant = Math.abs(dx) >= Math.abs(dy) ? dx : dy;
+            if (dominant > 0.15) step = 1;
+            else if (dominant < -0.15) step = -1;
+        }
+
+        if (step !== 0) {
+            this._lastMediaScrollTime = now;
+            this._setMediaIndex(this._mediaIndex + step, true);
+            return Clutter.EVENT_STOP;
+        }
+        return Clutter.EVENT_PROPAGATE;
+    }
+
+    _setMediaIndex(nextIdx, animate) {
+        const maxIdx = Math.max(0, this._mediaOrder.length - 1);
+        this._mediaIndex = Math.max(0, Math.min(maxIdx, nextIdx));
+        const targetX = -this._mediaIndex * MEDIA_CARD_WIDTH;
+
+        this._mediaTrack.remove_all_transitions();
+        if (animate) {
+            this._mediaTrack.ease({
+                translation_x: targetX,
+                duration: 220,
+                mode: Clutter.AnimationMode.EASE_OUT_CUBIC,
+            });
+        } else {
+            this._mediaTrack.translation_x = targetX;
+        }
+
+        const dots = this._mediaDotsBox.get_children();
+        dots.forEach((dot, i) => {
+            if (i === this._mediaIndex)
+                dot.add_style_class_name('active');
+            else
+                dot.remove_style_class_name('active');
+        });
+    }
+
     _syncMedia() {
         const media = this._services.getMediaInfo();
         this._miniMediaBox.visible = media.available && media.playing;
@@ -1170,22 +1286,82 @@ var DynamicIsland = class DynamicIsland {
             this._miniMediaLabel.text = shortTitle;
         }
 
-        this._mediaTitle.text = media.title;
-        this._mediaArtist.text = media.artist;
-        const playIcon = this._playPauseBtn.get_child();
-        if (playIcon)
-            playIcon.icon_name = media.playing ? 'media-playback-pause-symbolic' : 'media-playback-start-symbolic';
+        const players = this._services.getMediaPlayers();
+        const nextOrder = players.map(p => p.busName);
+        const orderChanged =
+            nextOrder.length !== this._mediaOrder.length ||
+            nextOrder.some((b, i) => b !== this._mediaOrder[i]);
 
-        if (media.artUrl !== this._lastArtUrl) {
-            this._lastArtUrl = media.artUrl;
-            this._updateAlbumArt(media.artUrl);
+        if (orderChanged) {
+            const prevActiveBus = this._mediaOrder[this._mediaIndex] || null;
+
+            this._mediaTrack.get_children().forEach(ch => {
+                if (ch !== this._placeholderMediaCard.card)
+                    this._mediaTrack.remove_child(ch);
+            });
+
+            // Destroy cards for removed players
+            for (const [bus, cardObj] of this._mediaCards.entries()) {
+                if (!nextOrder.includes(bus)) {
+                    cardObj.card.destroy();
+                    this._mediaCards.delete(bus);
+                }
+            }
+
+            if (nextOrder.length === 0) {
+                this._placeholderMediaCard.card.visible = true;
+            } else {
+                this._placeholderMediaCard.card.visible = false;
+                nextOrder.forEach((bus) => {
+                    let cardObj = this._mediaCards.get(bus);
+                    if (!cardObj) {
+                        cardObj = this._createMediaCard(bus);
+                        this._mediaCards.set(bus, cardObj);
+                    }
+                    this._mediaTrack.add_child(cardObj.card);
+                });
+            }
+
+            this._mediaOrder = nextOrder;
+
+            // Rebuild dot indicators
+            this._mediaDotsBox.destroy_all_children();
+            this._mediaDotsBox.visible = nextOrder.length > 1;
+            nextOrder.forEach((_bus, idx) => {
+                const dotBtn = new St.Button({
+                    style_class: 'island-media-dot-btn',
+                    can_focus: true,
+                });
+                dotBtn.connect('clicked', () => this._setMediaIndex(idx, true));
+                this._mediaDotsBox.add_child(dotBtn);
+            });
+
+            const keptIdx = prevActiveBus ? nextOrder.indexOf(prevActiveBus) : -1;
+            this._setMediaIndex(keptIdx >= 0 ? keptIdx : 0, false);
         }
+
+        // Update each player's metadata & album art in-place
+        players.forEach((p) => {
+            const cardObj = this._mediaCards.get(p.busName);
+            if (!cardObj)
+                return;
+            cardObj.title.text = p.title;
+            cardObj.artist.text = p.artist;
+            const playIcon = cardObj.playBtn.get_child();
+            if (playIcon)
+                playIcon.icon_name = p.playing ? 'media-playback-pause-symbolic' : 'media-playback-start-symbolic';
+            if (p.artUrl !== cardObj.lastArtUrl) {
+                cardObj.lastArtUrl = p.artUrl;
+                this._updateAlbumArt(cardObj.art, p.artUrl);
+            }
+        });
+
         this._reposition();
     }
 
-    _updateAlbumArt(artUrl) {
+    _updateAlbumArt(artBin, artUrl) {
         if (!artUrl || (!artUrl.startsWith('file://') && !artUrl.startsWith('https://') && !artUrl.startsWith('http://'))) {
-            this._mediaArt.set_child(new St.Icon({
+            artBin.set_child(new St.Icon({
                 icon_name: 'audio-x-generic-symbolic',
                 icon_size: 24,
             }));
@@ -1197,9 +1373,9 @@ var DynamicIsland = class DynamicIsland {
             const scaleFactor = St.ThemeContext.get_for_stage(global.stage).scale_factor;
             const actor = textureCache.load_file_async(file, 44, 44, scaleFactor, 1);
             actor.style = 'border-radius: 10px;';
-            this._mediaArt.set_child(actor);
+            artBin.set_child(actor);
         } catch (_e) {
-            this._mediaArt.set_child(new St.Icon({
+            artBin.set_child(new St.Icon({
                 icon_name: 'audio-x-generic-symbolic',
                 icon_size: 24,
             }));

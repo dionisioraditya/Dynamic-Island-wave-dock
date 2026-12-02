@@ -454,11 +454,7 @@ var SystemServices = class SystemServices {
         this.emit('media-changed');
     }
 
-    getMediaInfo() {
-        if (!this._activeMprisBus || !this._mprisPlayers.has(this._activeMprisBus)) {
-            return { available: false, playing: false, title: 'No Media Playing', artist: 'Spotify or browser audio will appear here', artUrl: null, playerName: '' };
-        }
-        const { proxy } = this._mprisPlayers.get(this._activeMprisBus);
+    _extractPlayerInfo(busName, proxy) {
         const rawMeta = proxy.Metadata || {};
         const unpackVal = (v) => (v && typeof v.deep_unpack === 'function') ? v.deep_unpack() : v;
 
@@ -467,25 +463,51 @@ var SystemServices = class SystemServices {
         const artist = Array.isArray(artistRaw) ? artistRaw.join(', ') : (artistRaw || 'Unknown Artist');
         const artUrl = unpackVal(rawMeta['mpris:artUrl']) || null;
         const playing = proxy.PlaybackStatus === 'Playing';
-        const playerName = this._activeMprisBus.replace(MPRIS_PREFIX, '').split('.')[0];
+        const playerName = busName.replace(MPRIS_PREFIX, '').split('.')[0];
 
-        return { available: true, playing, title, artist, artUrl, playerName };
+        return { available: true, busName, playing, title, artist, artUrl, playerName };
     }
 
-    mediaPlayPause() {
-        const entry = this._mprisPlayers.get(this._activeMprisBus);
+    getMediaInfo() {
+        if (!this._activeMprisBus || !this._mprisPlayers.has(this._activeMprisBus)) {
+            return { available: false, busName: null, playing: false, title: 'No Media Playing', artist: 'Spotify or browser audio will appear here', artUrl: null, playerName: '' };
+        }
+        const { proxy } = this._mprisPlayers.get(this._activeMprisBus);
+        return this._extractPlayerInfo(this._activeMprisBus, proxy);
+    }
+
+    getMediaPlayers() {
+        const list = [];
+        for (const [busName, entry] of this._mprisPlayers.entries())
+            list.push(this._extractPlayerInfo(busName, entry.proxy));
+        // Keep Playing players first, then stable by busName
+        list.sort((a, b) => {
+            if (a.playing !== b.playing)
+                return a.playing ? -1 : 1;
+            return a.busName.localeCompare(b.busName);
+        });
+        return list;
+    }
+
+    _getTargetEntry(busName) {
+        const key = busName || this._activeMprisBus;
+        return key ? this._mprisPlayers.get(key) : null;
+    }
+
+    mediaPlayPause(busName) {
+        const entry = this._getTargetEntry(busName);
         if (entry)
             entry.proxy.PlayPauseRemote(() => {});
     }
 
-    mediaNext() {
-        const entry = this._mprisPlayers.get(this._activeMprisBus);
+    mediaNext(busName) {
+        const entry = this._getTargetEntry(busName);
         if (entry)
             entry.proxy.NextRemote(() => {});
     }
 
-    mediaPrevious() {
-        const entry = this._mprisPlayers.get(this._activeMprisBus);
+    mediaPrevious(busName) {
+        const entry = this._getTargetEntry(busName);
         if (entry)
             entry.proxy.PreviousRemote(() => {});
     }

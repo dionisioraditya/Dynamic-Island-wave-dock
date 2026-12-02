@@ -203,6 +203,27 @@
     color: #ffffff;
 }
 
+.island-media-section {
+    spacing: 5px;
+}
+
+.island-media-dots {
+    spacing: 6px;
+    padding-top: 2px;
+}
+
+.island-media-dot-btn {
+    width: 6px;
+    height: 6px;
+    border-radius: 999px;
+    background-color: rgba(255, 255, 255, 0.30);
+}
+
+.island-media-dot-btn.active {
+    width: 14px;
+    background-color: rgba(255, 255, 255, 0.88);
+}
+
 .island-media-card {
     spacing: 10px;
     padding: 10px;
