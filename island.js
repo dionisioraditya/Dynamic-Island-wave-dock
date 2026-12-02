@@ -133,6 +133,22 @@ var DynamicIsland = class DynamicIsland {
             y_expand: false,
         });
 
+        // Top-flush hover wrapper so slamming pointer to y=0 keeps island open
+        this._islandHoverZone = new St.Bin({
+            style_class: 'island-hover-zone',
+            reactive: true,
+            track_hover: true,
+            x_align: Clutter.ActorAlign.CENTER,
+            y_align: Clutter.ActorAlign.START,
+        });
+
+        this._islandHoverZone.connect('notify::hover', () => {
+            if (this._islandHoverZone.hover)
+                this._cancelAutoHideTimer();
+            else
+                this._scheduleAutoHide();
+        });
+
         // Main morphing pill/card container
         this._island = new St.BoxLayout({
             style_class: 'liquid-island-pill',
@@ -186,8 +202,9 @@ var DynamicIsland = class DynamicIsland {
         this._island.add_child(this._collapsedRow);
         this._island.add_child(this._expandedBody);
 
+        this._islandHoverZone.set_child(this._island);
         this._chrome.add_child(this._thinBar);
-        this._chrome.add_child(this._island);
+        this._chrome.add_child(this._islandHoverZone);
         Main.layoutManager.addChrome(this._chrome, {
             affectsStruts: false,
             trackFullscreen: false,
@@ -2088,10 +2105,18 @@ var DynamicIsland = class DynamicIsland {
         });
     }
 
+    _isPointerInRevealZone() {
+        return Boolean(
+            (this._islandHoverZone && this._islandHoverZone.hover) ||
+            (this._island && this._island.hover) ||
+            (this._thinBar && this._thinBar.hover)
+        );
+    }
+
     _updateFullscreenAutoHide() {
         this._fullscreenBlocked = this._hasBlockingFullWindow();
         if (this._fullscreenBlocked) {
-            if (!this._expanded && !this._island.hover && !this._thinBar.hover)
+            if (!this._expanded && !this._isPointerInRevealZone())
                 this._setAutoHidden(true);
         } else {
             this._cancelAutoHideTimer();
@@ -2113,7 +2138,7 @@ var DynamicIsland = class DynamicIsland {
         this._autoHideTimerId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 320, () => {
             this._autoHideTimerId = 0;
             if (!this._destroyed && this._fullscreenBlocked &&
-                !this._expanded && !this._island.hover && !this._thinBar.hover) {
+                !this._expanded && !this._isPointerInRevealZone()) {
                 this._setAutoHidden(true);
             }
             return GLib.SOURCE_REMOVE;
@@ -2131,6 +2156,7 @@ var DynamicIsland = class DynamicIsland {
         this._islandAutoHidden = hidden;
 
         if (hidden) {
+            this._islandHoverZone.reactive = false;
             this._island.reactive = false;
             this._island.remove_all_transitions();
             this._island.ease({
@@ -2139,8 +2165,10 @@ var DynamicIsland = class DynamicIsland {
                 duration: 200,
                 mode: Clutter.AnimationMode.EASE_OUT_CUBIC,
                 onComplete: () => {
-                    if (this._islandAutoHidden && !this._destroyed)
+                    if (this._islandAutoHidden && !this._destroyed) {
                         this._island.visible = false;
+                        this._islandHoverZone.visible = false;
+                    }
                 },
             });
 
@@ -2163,6 +2191,8 @@ var DynamicIsland = class DynamicIsland {
                 },
             });
 
+            this._islandHoverZone.visible = true;
+            this._islandHoverZone.reactive = true;
             this._island.visible = true;
             this._island.reactive = true;
             this._island.remove_all_transitions();

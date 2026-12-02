@@ -2,8 +2,12 @@
    Dynamic Island (Centered Liquid Glass Morphing Pill)
    ========================================================================== */
 
+.island-hover-zone {
+    padding-top: 8px;
+    background-color: transparent;
+}
+
 .liquid-island-pill {
-    margin-top: 8px;
     border: none;
     border-radius: 20px;
     padding: 5px 14px;
