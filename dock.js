@@ -8,6 +8,8 @@ const BUMP_PAD = 14;
 const BUMP_HEIGHT = 11.5;
 const BUMP_SIGMA = 30.0;
 const FRAME_MS = 16;
+const LABEL_LIFT_Y = 14;
+const DROP_TAIL_H = 8;
 
 /**
  * Renders a Liquid Glass dock background via St.DrawingArea + Cairo
@@ -17,7 +19,7 @@ var LiquidGlassDock = class LiquidGlassDock {
     constructor(themeManager) {
         this._themeManager = themeManager;
         this._hooks = new Map();
-        this._labels = new Set();
+        this._labels = new Map();
         this._uiGroupSignalId = 0;
         this._themeSignalId = 0;
 
@@ -52,21 +54,151 @@ var LiquidGlassDock = class LiquidGlassDock {
     _hookLabel(label) {
         if (this._labels.has(label))
             return;
-        this._labels.add(label);
-        if (this._themeManager)
-            label.set_style(this._themeManager.getTooltipStyle());
-        label.connect('destroy', () => {
-            this._labels.delete(label);
+
+        const dropBg = new St.DrawingArea({
+            name: 'liquidGlassDropTooltip',
+            reactive: false,
+            visible: Boolean(label.visible),
         });
+
+        Main.uiGroup.add_child(dropBg);
+        Main.uiGroup.set_child_below_sibling(dropBg, label);
+
+        label.translation_y = -LABEL_LIFT_Y;
+        label.set_style(
+            'background: transparent !important; ' +
+            'background-color: transparent !important; ' +
+            'border: none !important; ' +
+            'box-shadow: none !important; ' +
+            'padding: 5px 12px;'
+        );
+
+        const syncDrop = () => {
+            const w = Math.max(0, Math.round(label.width));
+            const h = Math.max(0, Math.round(label.height));
+            dropBg.visible = Boolean(label.visible) && w > 4 && h > 4;
+            dropBg.set_position(Math.round(label.x), Math.round(label.y - LABEL_LIFT_Y));
+            dropBg.set_size(w, h + DROP_TAIL_H);
+            if (dropBg.visible)
+                dropBg.queue_repaint();
+        };
+
+        dropBg.connect('repaint', (area) => this._drawDropTooltip(area));
+
+        const sigIds = [
+            label.connect('notify::visible', syncDrop),
+            label.connect('notify::x', syncDrop),
+            label.connect('notify::y', syncDrop),
+            label.connect('notify::width', syncDrop),
+            label.connect('notify::height', syncDrop),
+        ];
+
+        const destroyId = label.connect('destroy', () => {
+            this._unhookLabel(label);
+        });
+
+        this._labels.set(label, { dropBg, sigIds, destroyId });
+        syncDrop();
+    }
+
+    _drawDropTooltip(area) {
+        const [cw, ch] = area.get_surface_size();
+        if (cw <= 8 || ch <= DROP_TAIL_H + 8)
+            return;
+
+        const cr = area.get_context();
+        cr.setOperator(Cairo.Operator.CLEAR);
+        cr.paint();
+        cr.setOperator(Cairo.Operator.OVER);
+
+        const leftX = 0.75;
+        const rightX = cw - 0.75;
+        const topY = 0.75;
+        const bodyBotY = ch - DROP_TAIL_H;
+        const tipY = ch - 0.75;
+        const midX = cw / 2;
+        const r = Math.min(13, (bodyBotY - topY) / 2 - 0.5);
+        const tailHalf = Math.min(13, (rightX - leftX - 2 * r) * 0.45);
+
+        cr.newPath();
+        cr.arc(leftX + r, topY + r, r, Math.PI, 1.5 * Math.PI);
+        cr.arc(rightX - r, topY + r, r, 1.5 * Math.PI, 0);
+        cr.arc(rightX - r, bodyBotY - r, r, 0, 0.5 * Math.PI);
+
+        // Smooth water-drop pointer curving downward to bottom-center
+        if (tailHalf > 3) {
+            cr.lineTo(midX + tailHalf, bodyBotY);
+            cr.curveTo(
+                midX + tailHalf * 0.42, bodyBotY,
+                midX + 2.5, tipY,
+                midX, tipY
+            );
+            cr.curveTo(
+                midX - 2.5, tipY,
+                midX - tailHalf * 0.42, bodyBotY,
+                midX - tailHalf, bodyBotY
+            );
+        }
+
+        cr.arc(leftX + r, bodyBotY - r, r, 0.5 * Math.PI, Math.PI);
+        cr.closePath();
+
+        const colors = this._themeManager
+            ? this._themeManager.getDockCairoColors(false)
+            : {
+                gradient: true,
+                start: [0.88, 0.90, 0.92, 0.30],
+                end: [0.10, 0.12, 0.17, 0.50],
+            };
+
+        if (colors.gradient) {
+            const pat = new Cairo.LinearGradient(0, topY, 0, tipY);
+            pat.addColorStopRGBA(0, ...colors.start);
+            pat.addColorStopRGBA(1, ...colors.end);
+            cr.setSource(pat);
+        } else {
+            cr.setSourceRGBA(...colors.start);
+        }
+        cr.fillPreserve();
+
+        const rim = new Cairo.LinearGradient(0, topY, 0, tipY);
+        rim.addColorStopRGBA(0, 1, 1, 1, 0.50);
+        rim.addColorStopRGBA(1, 1, 1, 1, 0.25);
+        cr.setSource(rim);
+        cr.setLineWidth(1.1);
+        cr.stroke();
+
+        cr.$dispose();
+    }
+
+    _unhookLabel(label) {
+        const entry = this._labels.get(label);
+        if (!entry)
+            return;
+
+        try {
+            entry.sigIds.forEach(id => label.disconnect(id));
+            label.disconnect(entry.destroyId);
+        } catch (_e) {}
+
+        try {
+            label.translation_y = 0;
+            label.set_style(null);
+        } catch (_e) {}
+
+        try {
+            if (entry.dropBg)
+                entry.dropBg.destroy();
+        } catch (_e) {}
+
+        this._labels.delete(label);
     }
 
     _applyLabelThemeAll() {
-        if (!this._themeManager)
-            return;
-        const style = this._themeManager.getTooltipStyle();
-        for (const label of this._labels) {
+        for (const entry of this._labels.values()) {
             try {
-                label.set_style(style);
+                if (entry.dropBg && entry.dropBg.visible)
+                    entry.dropBg.queue_repaint();
             } catch (_e) {}
         }
     }
@@ -333,11 +465,7 @@ var LiquidGlassDock = class LiquidGlassDock {
         }
         for (const container of Array.from(this._hooks.keys()))
             this._unhookDock(container);
-        for (const label of Array.from(this._labels)) {
-            try {
-                label.set_style(null);
-            } catch (_e) {}
-        }
-        this._labels.clear();
+        for (const label of Array.from(this._labels.keys()))
+            this._unhookLabel(label);
     }
 };
