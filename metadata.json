@@ -1,0 +1,10 @@
+{
+  "uuid": "liquid-island@diordty.local",
+  "name": "Liquid Island & Glass Dock",
+  "description": "Centered interactive Dynamic Island top bar and Liquid Glass bottom dock with cursor-following wave hover.",
+  "url": "https://github.com/dionisioraditya/Dynamic-Island-wave-dock",
+  "shell-version": [
+    "42"
+  ],
+  "version": 1
+}

@@ -1,0 +1,411 @@
+/* ==========================================================================
+   Dynamic Island (Centered Liquid Glass Morphing Pill)
+   ========================================================================== */
+
+.liquid-island-pill {
+    border: none;
+    border-radius: 20px;
+    padding: 5px 14px;
+    box-shadow: none;
+    color: #f8fafc;
+    text-shadow: 0 1px 2px rgba(0, 0, 0, 0.45);
+}
+
+.liquid-island-pill.expanded {
+    border: none;
+    border-radius: 24px;
+    padding: 5px 14px 14px 14px;
+    box-shadow: none;
+}
+
+.liquid-island-collapsed-row {
+    spacing: 10px;
+    min-height: 24px;
+}
+
+.island-chip-btn {
+    padding: 4px 6px;
+    border-radius: 999px;
+    background-color: rgba(255, 255, 255, 0.12);
+}
+
+.island-chip-btn:hover {
+    background-color: rgba(255, 255, 255, 0.24);
+}
+
+.island-center-group {
+    spacing: 6px;
+}
+
+.island-clock-label {
+    font-size: 12.5px;
+    font-weight: 700;
+    color: #ffffff;
+}
+
+.island-date-label {
+    font-size: 11.5px;
+    font-weight: 500;
+    color: rgba(245, 248, 255, 0.85);
+}
+
+.island-mini-media {
+    spacing: 5px;
+    padding: 2px 8px;
+    border-radius: 999px;
+    background-color: rgba(105, 210, 165, 0.20);
+}
+
+.island-media-pulse {
+    width: 6px;
+    height: 6px;
+    border-radius: 999px;
+    background-color: #69d2a5;
+}
+
+.island-mini-media-text {
+    font-size: 11px;
+    font-weight: 600;
+    color: #e6fbf2;
+}
+
+.island-rec-pill {
+    padding: 2px 8px;
+    border-radius: 999px;
+    background-color: rgba(239, 68, 68, 0.34);
+    border: 1px solid rgba(252, 165, 165, 0.55);
+}
+
+.island-rec-pill:hover {
+    background-color: rgba(239, 68, 68, 0.54);
+}
+
+.island-rec-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 999px;
+    background-color: #ff4d4f;
+}
+
+.island-rec-text {
+    font-size: 11px;
+    font-weight: 700;
+    color: #ffffff;
+}
+
+.island-rec-stop-icon {
+    color: #ffffff;
+}
+
+.island-rec-banner {
+    spacing: 8px;
+    padding: 7px 10px;
+    border-radius: 14px;
+    background-color: rgba(239, 68, 68, 0.24);
+    border: 1px solid rgba(252, 165, 165, 0.40);
+}
+
+.island-rec-banner-text {
+    font-size: 12px;
+    font-weight: 700;
+    color: #ffffff;
+}
+
+.island-rec-banner-stop {
+    padding: 4px 12px;
+    border-radius: 999px;
+    background-color: rgba(239, 68, 68, 0.85);
+    font-size: 11px;
+    font-weight: 700;
+    color: #ffffff;
+}
+
+.island-rec-banner-stop:hover {
+    background-color: rgba(220, 38, 38, 0.95);
+}
+
+.island-status-group {
+    spacing: 7px;
+}
+
+.island-status-icon {
+    color: rgba(250, 252, 255, 0.94);
+}
+
+.island-battery-pill {
+    spacing: 3px;
+}
+
+.island-bat-text {
+    font-size: 11px;
+    font-weight: 600;
+    color: rgba(250, 252, 255, 0.92);
+}
+
+/* Expanded Card Body */
+
+.liquid-island-expanded-body {
+    margin-top: 10px;
+    spacing: 10px;
+}
+
+.island-subview {
+    spacing: 10px;
+}
+
+.island-exp-header {
+    spacing: 6px;
+    padding: 0 2px;
+}
+
+.island-exp-date {
+    font-size: 12px;
+    font-weight: 600;
+    color: rgba(245, 248, 255, 0.90);
+}
+
+.island-header-action-btn {
+    padding: 6px;
+    border-radius: 999px;
+    background-color: rgba(255, 255, 255, 0.14);
+    color: #f5f8fc;
+}
+
+.island-header-action-btn:hover {
+    background-color: rgba(255, 255, 255, 0.26);
+}
+
+.island-header-action-btn.active {
+    background-color: rgba(96, 165, 250, 0.55);
+    color: #ffffff;
+}
+
+.island-media-card {
+    spacing: 10px;
+    padding: 10px;
+    border-radius: 16px;
+    background-gradient-direction: vertical;
+    background-gradient-start: rgba(255, 255, 255, 0.14);
+    background-gradient-end: rgba(16, 20, 28, 0.24);
+}
+
+.island-media-art {
+    width: 44px;
+    height: 44px;
+    border-radius: 10px;
+    background-color: rgba(255, 255, 255, 0.12);
+}
+
+.island-media-meta {
+    spacing: 2px;
+}
+
+.island-media-title {
+    font-size: 12.5px;
+    font-weight: 700;
+    color: #ffffff;
+}
+
+.island-media-artist {
+    font-size: 11px;
+    color: rgba(240, 245, 255, 0.78);
+}
+
+.island-media-controls {
+    spacing: 5px;
+}
+
+.island-play-btn {
+    background-color: rgba(255, 255, 255, 0.22);
+}
+
+.island-toggles-row {
+    spacing: 8px;
+}
+
+.island-toggle-pill {
+    padding: 8px 10px;
+    border-radius: 14px;
+    background-color: rgba(255, 255, 255, 0.14);
+    color: rgba(245, 248, 255, 0.94);
+}
+
+.island-toggle-pill:hover {
+    background-color: rgba(255, 255, 255, 0.22);
+}
+
+.island-toggle-pill.active {
+    background-gradient-direction: vertical;
+    background-gradient-start: rgba(96, 165, 250, 0.52);
+    background-gradient-end: rgba(59, 130, 246, 0.34);
+    color: #ffffff;
+}
+
+.island-toggle-icon {
+    margin-right: 6px;
+}
+
+.island-toggle-label {
+    font-size: 11.5px;
+    font-weight: 600;
+}
+
+.island-sliders-box {
+    spacing: 8px;
+    padding: 8px 10px;
+    border-radius: 16px;
+    background-color: rgba(255, 255, 255, 0.12);
+}
+
+.island-slider-row {
+    spacing: 8px;
+}
+
+.island-slider-icon {
+    color: rgba(248, 250, 255, 0.92);
+}
+
+.island-slider-pct {
+    min-width: 36px;
+    font-size: 11px;
+    font-weight: 600;
+    color: rgba(240, 245, 255, 0.88);
+    text-align: right;
+}
+
+/* ==========================================================================
+   Edit Theme Sub-view
+   ========================================================================== */
+
+.theme-mode-row {
+    spacing: 8px;
+    padding: 6px 10px;
+    border-radius: 14px;
+    background-color: rgba(255, 255, 255, 0.12);
+}
+
+.theme-section-label {
+    font-size: 11.5px;
+    font-weight: 600;
+    color: #f8fafc;
+}
+
+.theme-slide-switch {
+    width: 36px;
+    height: 20px;
+    border-radius: 999px;
+    padding: 2px;
+    background-color: rgba(255, 255, 255, 0.22);
+}
+
+.theme-slide-switch.checked {
+    background-color: rgba(96, 165, 250, 0.85);
+}
+
+.theme-slide-thumb {
+    width: 16px;
+    height: 16px;
+    border-radius: 999px;
+    background-color: #ffffff;
+}
+
+.theme-slot-box {
+    spacing: 6px;
+    padding-left: 6px;
+}
+
+.theme-slot-btn {
+    padding: 4px 9px;
+    border-radius: 999px;
+    background-color: rgba(255, 255, 255, 0.10);
+}
+
+.theme-slot-btn.active {
+    background-color: rgba(255, 255, 255, 0.26);
+}
+
+.theme-slot-dot {
+    width: 10px;
+    height: 10px;
+    border-radius: 999px;
+    border: 1px solid rgba(255, 255, 255, 0.65);
+}
+
+.theme-slot-label {
+    font-size: 11px;
+    font-weight: 600;
+    color: #ffffff;
+}
+
+.theme-reset-btn {
+    padding: 4px 10px;
+    border-radius: 999px;
+    background-color: rgba(255, 255, 255, 0.14);
+    font-size: 11px;
+    font-weight: 600;
+    color: #f8fafc;
+}
+
+.theme-reset-btn:hover {
+    background-color: rgba(255, 255, 255, 0.28);
+}
+
+.theme-swatches-row {
+    spacing: 8px;
+    padding: 6px 10px;
+    border-radius: 14px;
+    background-color: rgba(255, 255, 255, 0.10);
+}
+
+.theme-swatches-list {
+    spacing: 8px;
+}
+
+.theme-swatch-btn {
+    padding: 2px;
+    border-radius: 999px;
+    border: 2px solid transparent;
+}
+
+.theme-swatch-btn.active {
+    border-color: #ffffff;
+}
+
+.theme-swatch-dot {
+    width: 18px;
+    height: 18px;
+    border-radius: 999px;
+}
+
+.theme-hex-badge {
+    padding: 3px 8px;
+    border-radius: 999px;
+    background-color: rgba(0, 0, 0, 0.28);
+    font-size: 10.5px;
+    font-weight: 700;
+    color: #f8fafc;
+}
+
+.theme-slider-name {
+    min-width: 50px;
+    font-size: 11px;
+    font-weight: 600;
+    color: rgba(248, 250, 255, 0.92);
+}
+
+/* ==========================================================================
+   Liquid Glass Bottom Dock (padding prevents DashSlideContainer clip on hover)
+   ========================================================================== */
+
+.liquid-glass-dock-box {
+    padding-top: 14px;
+    padding-left: 10px;
+    padding-right: 10px;
+}
+
+.liquid-glass-dock .dash-background {
+    background: transparent !important;
+    background-color: transparent !important;
+    border: none !important;
+    box-shadow: none !important;
+}
