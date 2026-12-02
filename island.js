@@ -2155,6 +2155,8 @@ var DynamicIsland = class DynamicIsland {
             return;
         this._islandAutoHidden = hidden;
 
+        const { duration, mode } = this._getAnimSpec();
+
         if (hidden) {
             this._islandHoverZone.reactive = false;
             this._island.reactive = false;
@@ -2162,7 +2164,7 @@ var DynamicIsland = class DynamicIsland {
             this._island.ease({
                 translation_y: -52,
                 opacity: 0,
-                duration: 200,
+                duration: Math.max(140, Math.round(duration * 0.7)),
                 mode: Clutter.AnimationMode.EASE_OUT_CUBIC,
                 onComplete: () => {
                     if (this._islandAutoHidden && !this._destroyed) {
@@ -2176,14 +2178,14 @@ var DynamicIsland = class DynamicIsland {
             this._thinBar.remove_all_transitions();
             this._thinBar.ease({
                 opacity: 255,
-                duration: 200,
+                duration: Math.max(140, Math.round(duration * 0.7)),
                 mode: Clutter.AnimationMode.EASE_OUT_QUAD,
             });
         } else {
             this._thinBar.remove_all_transitions();
             this._thinBar.ease({
                 opacity: 0,
-                duration: 140,
+                duration: Math.min(140, Math.round(duration * 0.45)),
                 mode: Clutter.AnimationMode.EASE_OUT_QUAD,
                 onComplete: () => {
                     if (!this._islandAutoHidden && !this._destroyed)
@@ -2199,8 +2201,8 @@ var DynamicIsland = class DynamicIsland {
             this._island.ease({
                 translation_y: 0,
                 opacity: 255,
-                duration: 220,
-                mode: Clutter.AnimationMode.EASE_OUT_BACK,
+                duration,
+                mode,
             });
         }
     }
