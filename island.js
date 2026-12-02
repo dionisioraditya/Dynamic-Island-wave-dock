@@ -44,6 +44,11 @@ var DynamicIsland = class DynamicIsland {
         this._monitorSignalId = 0;
         this._panelBoxShowId = 0;
         this._panelShowId = 0;
+        this._fullscreenBlocked = false;
+        this._islandAutoHidden = false;
+        this._autoHideTimerId = 0;
+        this._fsCheckTimerId = 0;
+        this._fsSignalIds = [];
         this._updatingSliders = false;
         this._mediaCards = new Map();
         this._mediaOrder = [];
@@ -138,7 +143,13 @@ var DynamicIsland = class DynamicIsland {
             x_align: Clutter.ActorAlign.CENTER,
         });
 
-        this._island.connect('notify::hover', () => this._applyTheme());
+        this._island.connect('notify::hover', () => {
+            this._applyTheme();
+            if (this._island.hover)
+                this._cancelAutoHideTimer();
+            else
+                this._scheduleAutoHide();
+        });
         this._island.connect('button-press-event', (_actor, event) => {
             if (!this._expanded) {
                 const src = event.get_source();
@@ -150,16 +161,36 @@ var DynamicIsland = class DynamicIsland {
             return Clutter.EVENT_PROPAGATE;
         });
 
+        this._thinBar = new St.Bin({
+            style_class: 'island-thin-bar',
+            reactive: true,
+            track_hover: true,
+            visible: false,
+            opacity: 0,
+            x_align: Clutter.ActorAlign.CENTER,
+            y_align: Clutter.ActorAlign.START,
+            child: new St.Widget({
+                style_class: 'island-thin-line',
+            }),
+        });
+        this._thinBar.connect('notify::hover', () => {
+            if (this._thinBar.hover)
+                this._revealFromAutoHide();
+            else
+                this._scheduleAutoHide();
+        });
+
         this._buildCollapsedRow();
         this._buildExpandedBody();
 
         this._island.add_child(this._collapsedRow);
         this._island.add_child(this._expandedBody);
 
+        this._chrome.add_child(this._thinBar);
         this._chrome.add_child(this._island);
         Main.layoutManager.addChrome(this._chrome, {
             affectsStruts: false,
-            trackFullscreen: true,
+            trackFullscreen: false,
         });
     }
 
@@ -1300,6 +1331,23 @@ var DynamicIsland = class DynamicIsland {
                 this._syncNotifications();
             });
         }
+
+        const scheduleFs = () => this._scheduleFullscreenCheck();
+        this._fsSignalIds.push(
+            [global.window_manager, global.window_manager.connect('minimize', scheduleFs)],
+            [global.window_manager, global.window_manager.connect('unminimize', scheduleFs)],
+            [global.window_manager, global.window_manager.connect('size-change', scheduleFs)],
+            [global.window_manager, global.window_manager.connect('size-changed', scheduleFs)],
+            [global.window_manager, global.window_manager.connect('map', scheduleFs)],
+            [global.window_manager, global.window_manager.connect('destroy', scheduleFs)],
+            [global.display, global.display.connect('notify::focus-window', scheduleFs)],
+            [global.display, global.display.connect('in-fullscreen-changed', scheduleFs)],
+            [global.display, global.display.connect('window-entered-monitor', scheduleFs)],
+            [global.display, global.display.connect('window-left-monitor', scheduleFs)],
+            [global.workspace_manager, global.workspace_manager.connect('active-workspace-changed', scheduleFs)],
+            [Main.overview, Main.overview.connect('showing', scheduleFs)],
+            [Main.overview, Main.overview.connect('hiding', scheduleFs)]
+        );
     }
 
     _syncAll() {
@@ -1312,6 +1360,7 @@ var DynamicIsland = class DynamicIsland {
         this._syncMedia();
         this._syncScreencast();
         this._syncNotifications();
+        this._updateFullscreenAutoHide();
     }
 
     _syncNotifications() {
@@ -2006,9 +2055,124 @@ var DynamicIsland = class DynamicIsland {
                     this._reposition();
                     this._chrome.queue_relayout();
                     global.stage.queue_redraw();
+                    this._scheduleAutoHide();
                 }
             },
         });
+    }
+
+    _hasBlockingFullWindow() {
+        if (Main.overview && Main.overview.visible)
+            return false;
+        const primaryIdx = Main.layoutManager.primaryIndex;
+        const ws = global.workspace_manager.get_active_workspace();
+        if (!ws)
+            return false;
+        return ws.list_windows().some((w) => {
+            if (!w || w.minimized || !w.showing_on_its_workspace())
+                return false;
+            if (w.get_monitor() !== primaryIdx)
+                return false;
+            return w.is_fullscreen() || (w.maximized_horizontally && w.maximized_vertically);
+        });
+    }
+
+    _scheduleFullscreenCheck() {
+        if (this._destroyed || this._fsCheckTimerId)
+            return;
+        this._fsCheckTimerId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 40, () => {
+            this._fsCheckTimerId = 0;
+            if (!this._destroyed)
+                this._updateFullscreenAutoHide();
+            return GLib.SOURCE_REMOVE;
+        });
+    }
+
+    _updateFullscreenAutoHide() {
+        this._fullscreenBlocked = this._hasBlockingFullWindow();
+        if (this._fullscreenBlocked) {
+            if (!this._expanded && !this._island.hover && !this._thinBar.hover)
+                this._setAutoHidden(true);
+        } else {
+            this._cancelAutoHideTimer();
+            this._setAutoHidden(false);
+        }
+    }
+
+    _cancelAutoHideTimer() {
+        if (this._autoHideTimerId) {
+            GLib.source_remove(this._autoHideTimerId);
+            this._autoHideTimerId = 0;
+        }
+    }
+
+    _scheduleAutoHide() {
+        this._cancelAutoHideTimer();
+        if (!this._fullscreenBlocked || this._expanded || this._destroyed)
+            return;
+        this._autoHideTimerId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 320, () => {
+            this._autoHideTimerId = 0;
+            if (!this._destroyed && this._fullscreenBlocked &&
+                !this._expanded && !this._island.hover && !this._thinBar.hover) {
+                this._setAutoHidden(true);
+            }
+            return GLib.SOURCE_REMOVE;
+        });
+    }
+
+    _revealFromAutoHide() {
+        this._cancelAutoHideTimer();
+        this._setAutoHidden(false);
+    }
+
+    _setAutoHidden(hidden) {
+        if (this._islandAutoHidden === hidden || this._destroyed)
+            return;
+        this._islandAutoHidden = hidden;
+
+        if (hidden) {
+            this._island.reactive = false;
+            this._island.remove_all_transitions();
+            this._island.ease({
+                translation_y: -52,
+                opacity: 0,
+                duration: 200,
+                mode: Clutter.AnimationMode.EASE_OUT_CUBIC,
+                onComplete: () => {
+                    if (this._islandAutoHidden && !this._destroyed)
+                        this._island.visible = false;
+                },
+            });
+
+            this._thinBar.visible = true;
+            this._thinBar.remove_all_transitions();
+            this._thinBar.ease({
+                opacity: 255,
+                duration: 200,
+                mode: Clutter.AnimationMode.EASE_OUT_QUAD,
+            });
+        } else {
+            this._thinBar.remove_all_transitions();
+            this._thinBar.ease({
+                opacity: 0,
+                duration: 140,
+                mode: Clutter.AnimationMode.EASE_OUT_QUAD,
+                onComplete: () => {
+                    if (!this._islandAutoHidden && !this._destroyed)
+                        this._thinBar.visible = false;
+                },
+            });
+
+            this._island.visible = true;
+            this._island.reactive = true;
+            this._island.remove_all_transitions();
+            this._island.ease({
+                translation_y: 0,
+                opacity: 255,
+                duration: 220,
+                mode: Clutter.AnimationMode.EASE_OUT_BACK,
+            });
+        }
     }
 
     _isPointInsideIsland(px, py) {
@@ -2113,13 +2277,22 @@ var DynamicIsland = class DynamicIsland {
         }
 
         const x = monitor.x + Math.round((monitor.width - CALENDAR_WIDTH) / 2);
-        const y = monitor.y + TOP_MARGIN;
+        const y = monitor.y;
         this._chrome.set_position(x, y);
     }
 
     destroy() {
         this._destroyed = true;
         this._removeOutsideDismiss();
+        this._cancelAutoHideTimer();
+        if (this._fsCheckTimerId) {
+            GLib.source_remove(this._fsCheckTimerId);
+            this._fsCheckTimerId = 0;
+        }
+        this._fsSignalIds.forEach(([obj, id]) => {
+            try { obj.disconnect(id); } catch (_e) {}
+        });
+        this._fsSignalIds = [];
 
         if (this._monitorSignalId) {
             Main.layoutManager.disconnect(this._monitorSignalId);

@@ -3,12 +3,31 @@
    ========================================================================== */
 
 .liquid-island-pill {
+    margin-top: 8px;
     border: none;
     border-radius: 20px;
     padding: 5px 14px;
     box-shadow: none;
     color: #f8fafc;
     text-shadow: 0 1px 2px rgba(0, 0, 0, 0.45);
+}
+
+.island-thin-bar {
+    width: 140px;
+    height: 11px;
+    padding-top: 2px;
+    background-color: transparent;
+}
+
+.island-thin-line {
+    width: 112px;
+    height: 4px;
+    border-radius: 999px;
+    background-color: rgba(255, 255, 255, 0.52);
+}
+
+.island-thin-bar:hover .island-thin-line {
+    background-color: rgba(255, 255, 255, 0.85);
 }
 
 .liquid-island-pill.expanded {
