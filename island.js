@@ -1,6 +1,6 @@
 'use strict';
 
-const { Clutter, Gio, GLib, Pango, St, Shell } = imports.gi;
+const { Clutter, Gio, GLib, Gtk, Pango, St, Shell } = imports.gi;
 const Main = imports.ui.main;
 const Slider = imports.ui.slider;
 const SystemActions = imports.misc.systemActions;
@@ -9,6 +9,7 @@ const { THEME_PRESETS, hslToRgb } = Me.imports.theme;
 
 const COLLAPSED_MAX_WIDTH = 400;
 const EXPANDED_WIDTH = 420;
+const CALENDAR_WIDTH = 660;
 const MEDIA_CARD_WIDTH = EXPANDED_WIDTH - 28;
 const TOP_MARGIN = 8;
 const ANIM_DURATION = 240;
@@ -23,15 +24,17 @@ var DynamicIsland = class DynamicIsland {
         this._themeManager = themeManager;
         this._expanded = false;
         this._animating = false;
-        this._themeMode = false;
+        this._viewMode = 'main'; // 'main' | 'theme' | 'calendar'
+        this._calMonthDate = new Date();
+        this._calSelectedDate = new Date();
         this._activeColorSlot = 'color1';
         this._updatingThemeUI = false;
+        this._updatingNotifUI = false;
         this._destroyed = false;
         this._serviceSignals = [];
         this._themeSignalId = 0;
         this._screencastSignalId = 0;
         this._notifSignalId = 0;
-        this._origDateMenuSource = null;
         this._recTimerId = 0;
         this._recStartTime = 0;
         this._stageCaptureId = 0;
@@ -120,7 +123,7 @@ var DynamicIsland = class DynamicIsland {
             name: 'liquidIslandChrome',
             layout_manager: new Clutter.BinLayout(),
             reactive: false,
-            width: EXPANDED_WIDTH,
+            width: CALENDAR_WIDTH,
             x_expand: false,
             y_expand: false,
         });
@@ -351,7 +354,9 @@ var DynamicIsland = class DynamicIsland {
         expDateBox.add_child(expCalIcon);
         expDateBox.add_child(this._expDateLabel);
         this._expDateBtn.set_child(expDateBox);
-        this._expDateBtn.connect('clicked', () => this._openDateMenu());
+        this._expDateBtn.connect('clicked', () => {
+            this._setViewMode(this._viewMode === 'calendar' ? 'main' : 'calendar');
+        });
 
         const makeHeaderIconBtn = (iconName, onClick) => {
             const btn = new St.Button({
@@ -363,7 +368,7 @@ var DynamicIsland = class DynamicIsland {
         };
 
         this._notifBtn = makeHeaderIconBtn('preferences-system-notifications-symbolic', () => {
-            this._openDateMenu();
+            this._setViewMode(this._viewMode === 'calendar' ? 'main' : 'calendar');
         });
         const overviewBtn = makeHeaderIconBtn('focus-windows-symbolic', () => {
             this.collapse();
@@ -379,7 +384,7 @@ var DynamicIsland = class DynamicIsland {
             SystemActions.getDefault().activateLockScreen();
         });
         this._editThemeBtn = makeHeaderIconBtn('document-edit-symbolic', () => {
-            this._setThemeMode(!this._themeMode);
+            this._setViewMode(this._viewMode === 'theme' ? 'main' : 'theme');
         });
 
         headerRow.add_child(this._expDateBtn);
@@ -506,10 +511,215 @@ var DynamicIsland = class DynamicIsland {
         this._mainView.add_child(slidersBox);
 
         this._buildThemeView();
+        this._buildCalendarView();
 
         this._expandedBody.add_child(headerRow);
         this._expandedBody.add_child(this._mainView);
         this._expandedBody.add_child(this._themeView);
+        this._expandedBody.add_child(this._calendarView);
+    }
+
+    _buildCalendarView() {
+        this._calendarView = new St.BoxLayout({
+            style_class: 'island-cal-view',
+            vertical: false,
+            visible: false,
+        });
+
+        // Left Column: Notifications list + Do Not Disturb + Clear
+        const leftCol = new St.BoxLayout({
+            style_class: 'island-cal-left',
+            vertical: true,
+            x_expand: true,
+        });
+
+        const notifScroll = new St.ScrollView({
+            style_class: 'island-notif-scroll',
+            hscrollbar_policy: Gtk.PolicyType.NEVER,
+            vscrollbar_policy: Gtk.PolicyType.AUTOMATIC,
+            overlay_scrollbars: true,
+            y_expand: true,
+        });
+        this._notifListBox = new St.BoxLayout({
+            style_class: 'island-notif-list',
+            vertical: true,
+        });
+        notifScroll.add_actor(this._notifListBox);
+
+        const notifFooter = new St.BoxLayout({
+            style_class: 'island-notif-footer',
+            vertical: false,
+            y_align: Clutter.ActorAlign.CENTER,
+        });
+        const dndLabel = new St.Label({
+            style_class: 'theme-section-label',
+            text: 'Do Not Disturb',
+            y_align: Clutter.ActorAlign.CENTER,
+        });
+        this._dndSwitch = this._createSlideSwitch(false, (state) => {
+            if (!this._updatingNotifUI)
+                this._services.setDoNotDisturb(state);
+        });
+        const footerSpacer = new St.Widget({ x_expand: true });
+        this._clearNotifsBtn = new St.Button({
+            style_class: 'theme-reset-btn',
+            label: 'Clear',
+            can_focus: true,
+            y_align: Clutter.ActorAlign.CENTER,
+        });
+        this._clearNotifsBtn.connect('clicked', () => {
+            this._services.clearAllNotifications();
+        });
+
+        notifFooter.add_child(dndLabel);
+        notifFooter.add_child(this._dndSwitch.btn);
+        notifFooter.add_child(footerSpacer);
+        notifFooter.add_child(this._clearNotifsBtn);
+
+        leftCol.add_child(notifScroll);
+        leftCol.add_child(notifFooter);
+
+        // Vertical Divider
+        const divider = new St.Widget({
+            style_class: 'island-cal-divider',
+            y_expand: true,
+        });
+
+        // Right Column: Monthly Calendar Grid + Events
+        const rightCol = new St.BoxLayout({
+            style_class: 'island-cal-right',
+            vertical: true,
+        });
+
+        const navRow = new St.BoxLayout({
+            style_class: 'island-cal-nav',
+            vertical: false,
+            y_align: Clutter.ActorAlign.CENTER,
+        });
+        const prevMonthBtn = new St.Button({
+            style_class: 'island-cal-nav-btn',
+            child: new St.Icon({ icon_name: 'go-previous-symbolic', icon_size: 14 }),
+        });
+        prevMonthBtn.connect('clicked', () => this._shiftCalendarMonth(-1));
+
+        this._calMonthBtn = new St.Button({
+            style_class: 'island-cal-month-btn',
+            x_expand: true,
+            can_focus: true,
+        });
+        this._calMonthLabel = new St.Label({
+            style_class: 'island-cal-month-label',
+            text: 'December 2026',
+            x_align: Clutter.ActorAlign.CENTER,
+            y_align: Clutter.ActorAlign.CENTER,
+        });
+        this._calMonthBtn.set_child(this._calMonthLabel);
+        this._calMonthBtn.connect('clicked', () => {
+            this._calMonthDate = new Date();
+            this._calSelectedDate = new Date();
+            this._syncCalendarGrid();
+        });
+
+        const nextMonthBtn = new St.Button({
+            style_class: 'island-cal-nav-btn',
+            child: new St.Icon({ icon_name: 'go-next-symbolic', icon_size: 14 }),
+        });
+        nextMonthBtn.connect('clicked', () => this._shiftCalendarMonth(1));
+
+        navRow.add_child(prevMonthBtn);
+        navRow.add_child(this._calMonthBtn);
+        navRow.add_child(nextMonthBtn);
+
+        // Weekday headers
+        const weekdayRow = new St.BoxLayout({
+            style_class: 'island-cal-weekdays',
+            vertical: false,
+        });
+        ['S', 'M', 'T', 'W', 'T', 'F', 'S'].forEach((d) => {
+            weekdayRow.add_child(new St.Label({
+                style_class: 'island-cal-weekday-lbl',
+                text: d,
+                x_expand: true,
+                x_align: Clutter.ActorAlign.CENTER,
+            }));
+        });
+
+        // 6x7 day grid
+        this._calGridBox = new St.BoxLayout({
+            style_class: 'island-cal-grid',
+            vertical: true,
+        });
+        this._calDayCells = [];
+        for (let row = 0; row < 6; row++) {
+            const rowBox = new St.BoxLayout({
+                style_class: 'island-cal-week-row',
+                vertical: false,
+            });
+            for (let col = 0; col < 7; col++) {
+                const btn = new St.Button({
+                    style_class: 'island-cal-day-btn',
+                    x_expand: true,
+                    can_focus: true,
+                });
+                const inner = new St.BoxLayout({
+                    vertical: true,
+                    y_align: Clutter.ActorAlign.CENTER,
+                    x_align: Clutter.ActorAlign.CENTER,
+                });
+                const numLbl = new St.Label({
+                    style_class: 'island-cal-day-num',
+                    text: '01',
+                    x_align: Clutter.ActorAlign.CENTER,
+                });
+                const evDot = new St.Widget({
+                    style_class: 'island-cal-event-dot',
+                    x_align: Clutter.ActorAlign.CENTER,
+                    visible: false,
+                });
+                inner.add_child(numLbl);
+                inner.add_child(evDot);
+                btn.set_child(inner);
+                rowBox.add_child(btn);
+                const cell = { btn, numLbl, evDot, dateObj: null };
+                btn.connect('clicked', () => {
+                    if (cell.dateObj) {
+                        this._calSelectedDate = new Date(cell.dateObj.getTime());
+                        if (cell.dateObj.getMonth() !== this._calMonthDate.getMonth() ||
+                            cell.dateObj.getFullYear() !== this._calMonthDate.getFullYear()) {
+                            this._calMonthDate = new Date(cell.dateObj.getFullYear(), cell.dateObj.getMonth(), 1);
+                        }
+                        this._syncCalendarGrid();
+                    }
+                });
+                this._calDayCells.push(cell);
+            }
+            this._calGridBox.add_child(rowBox);
+        }
+
+        // Events Box for selected day
+        this._calEventsBox = new St.BoxLayout({
+            style_class: 'island-cal-events-box',
+            vertical: true,
+        });
+        this._calEventsHeader = new St.Label({
+            style_class: 'island-cal-events-header',
+            text: 'Today',
+        });
+        this._calEventsList = new St.BoxLayout({
+            style_class: 'island-cal-events-list',
+            vertical: true,
+        });
+        this._calEventsBox.add_child(this._calEventsHeader);
+        this._calEventsBox.add_child(this._calEventsList);
+
+        rightCol.add_child(navRow);
+        rightCol.add_child(weekdayRow);
+        rightCol.add_child(this._calGridBox);
+        rightCol.add_child(this._calEventsBox);
+
+        this._calendarView.add_child(leftCol);
+        this._calendarView.add_child(divider);
+        this._calendarView.add_child(rightCol);
     }
 
     _buildThemeView() {
@@ -839,19 +1049,43 @@ var DynamicIsland = class DynamicIsland {
         return { row, slider, valLabel };
     }
 
-    _setThemeMode(enabled) {
-        this._themeMode = Boolean(enabled);
-        this._mainView.visible = !this._themeMode;
-        this._themeView.visible = this._themeMode;
-        if (this._expanded) {
-            this._island.remove_all_transitions();
-            this._island.set_height(-1);
-        }
-        if (this._themeMode) {
+    _setViewMode(mode) {
+        const nextMode = (mode === 'theme' || mode === 'calendar') ? mode : 'main';
+        this._viewMode = nextMode;
+        this._mainView.visible = nextMode === 'main';
+        this._themeView.visible = nextMode === 'theme';
+        this._calendarView.visible = nextMode === 'calendar';
+
+        if (nextMode === 'theme') {
             this._editThemeBtn.add_style_class_name('active');
             this._syncThemeEditor();
         } else {
             this._editThemeBtn.remove_style_class_name('active');
+        }
+
+        if (nextMode === 'calendar') {
+            this._notifBtn.add_style_class_name('active');
+            this._syncNotifications();
+            this._syncCalendarGrid();
+        } else {
+            this._notifBtn.remove_style_class_name('active');
+        }
+
+        if (this._expanded) {
+            const targetW = nextMode === 'calendar' ? CALENDAR_WIDTH : EXPANDED_WIDTH;
+            const [, targetH] = this._island.get_preferred_height(targetW);
+            const { duration, mode: animMode } = this._getAnimSpec();
+            this._island.remove_all_transitions();
+            this._island.ease({
+                width: targetW,
+                height: targetH,
+                duration,
+                mode: animMode,
+                onComplete: () => {
+                    if (this._expanded && !this._destroyed)
+                        this._island.set_height(-1);
+                },
+            });
         }
     }
 
@@ -982,6 +1216,11 @@ var DynamicIsland = class DynamicIsland {
         bind('brightness-changed', () => this._syncBrightness());
         bind('bluetooth-changed', () => this._syncBluetooth());
         bind('media-changed', () => this._syncMedia());
+        bind('calendar-changed', () => {
+            if (this._viewMode === 'calendar')
+                this._syncCalendarGrid(true);
+        });
+        bind('notifications-changed', () => this._syncNotifications());
         if (this._themeManager) {
             this._themeSignalId = this._themeManager.connect('changed', () => {
                 this._applyTheme();
@@ -1015,26 +1254,223 @@ var DynamicIsland = class DynamicIsland {
 
     _syncNotifications() {
         const dateMenu = Main.panel.statusArea.dateMenu;
-        const hasUnread = Boolean(dateMenu && dateMenu._indicator && dateMenu._indicator.visible);
+        const items = this._services.getNotifications();
+        const hasUnread = items.length > 0 || Boolean(dateMenu && dateMenu._indicator && dateMenu._indicator.visible);
         this._notifIcon.visible = hasUnread;
         if (hasUnread)
             this._notifBtn.add_style_class_name('has-notif');
         else
             this._notifBtn.remove_style_class_name('has-notif');
+
+        if (this._dndSwitch) {
+            this._updatingNotifUI = true;
+            this._dndSwitch.setState(this._services.getDoNotDisturb());
+            this._updatingNotifUI = false;
+        }
+
+        if (this._notifListBox) {
+            this._notifListBox.destroy_all_children();
+            this._clearNotifsBtn.visible = items.length > 0;
+
+            if (items.length === 0) {
+                const emptyBox = new St.BoxLayout({
+                    style_class: 'island-notif-empty',
+                    vertical: true,
+                    y_expand: true,
+                    y_align: Clutter.ActorAlign.CENTER,
+                    x_align: Clutter.ActorAlign.CENTER,
+                });
+                emptyBox.add_child(new St.Icon({
+                    icon_name: 'notifications-disabled-symbolic',
+                    icon_size: 26,
+                    style_class: 'island-notif-empty-icon',
+                }));
+                emptyBox.add_child(new St.Label({
+                    style_class: 'island-notif-empty-text',
+                    text: 'No Notifications',
+                }));
+                this._notifListBox.add_child(emptyBox);
+            } else {
+                items.forEach((item) => {
+                    const card = new St.BoxLayout({
+                        style_class: 'island-notif-card',
+                        vertical: false,
+                    });
+                    const icon = new St.Icon({
+                        icon_size: 20,
+                        style_class: 'island-notif-app-icon',
+                        y_align: Clutter.ActorAlign.START,
+                    });
+                    if (item.gicon)
+                        icon.gicon = item.gicon;
+                    else
+                        icon.icon_name = 'preferences-system-notifications-symbolic';
+
+                    const textBox = new St.BoxLayout({
+                        vertical: true,
+                        x_expand: true,
+                        style: 'spacing: 2px;',
+                    });
+                    const titleLbl = new St.Label({
+                        style_class: 'island-notif-title',
+                        text: item.title,
+                    });
+                    titleLbl.clutter_text.ellipsize = Pango.EllipsizeMode.END;
+                    textBox.add_child(titleLbl);
+
+                    if (item.body) {
+                        const bodyLbl = new St.Label({
+                            style_class: 'island-notif-body',
+                            text: item.body,
+                        });
+                        bodyLbl.clutter_text.line_wrap = true;
+                        bodyLbl.clutter_text.ellipsize = Pango.EllipsizeMode.END;
+                        textBox.add_child(bodyLbl);
+                    }
+
+                    const closeBtn = new St.Button({
+                        style_class: 'island-notif-close-btn',
+                        can_focus: true,
+                        y_align: Clutter.ActorAlign.START,
+                        child: new St.Icon({ icon_name: 'window-close-symbolic', icon_size: 12 }),
+                    });
+                    closeBtn.connect('clicked', () => {
+                        this._services.dismissNotification(item.notification);
+                    });
+
+                    card.add_child(icon);
+                    card.add_child(textBox);
+                    card.add_child(closeBtn);
+                    this._notifListBox.add_child(card);
+                });
+            }
+        }
         this._reposition();
     }
 
-    _openDateMenu() {
-        const dateMenu = Main.panel.statusArea.dateMenu;
-        if (!dateMenu || !dateMenu.menu)
+    _shiftCalendarMonth(delta) {
+        const y = this._calMonthDate.getFullYear();
+        const m = this._calMonthDate.getMonth();
+        this._calMonthDate = new Date(y, m + delta, 1);
+        this._syncCalendarGrid();
+    }
+
+    _syncCalendarGrid(skipRequest = false) {
+        if (!this._calGridBox)
             return;
-        if (!this._origDateMenuSource)
-            this._origDateMenuSource = dateMenu.menu.sourceActor;
-        dateMenu.menu.sourceActor = this._collapsedRow;
-        if (dateMenu.menu._boxPointer)
-            dateMenu.menu._boxPointer.setPosition(this._collapsedRow, 0.5);
-        this.collapse();
-        dateMenu.menu.open(true);
+
+        const year = this._calMonthDate.getFullYear();
+        const month = this._calMonthDate.getMonth();
+        const months = [
+            'January', 'February', 'March', 'April', 'May', 'June',
+            'July', 'August', 'September', 'October', 'November', 'December',
+        ];
+        this._calMonthLabel.text = `${months[month]} ${year}`;
+
+        const firstOfMonth = new Date(year, month, 1);
+        const startOffset = firstOfMonth.getDay();
+        const gridStart = new Date(year, month, 1 - startOffset);
+        const gridEnd = new Date(gridStart.getFullYear(), gridStart.getMonth(), gridStart.getDate() + 42);
+
+        if (!skipRequest)
+            this._services.requestCalendarRange(gridStart, gridEnd);
+
+        const today = new Date();
+        const isSameDay = (a, b) =>
+            a.getFullYear() === b.getFullYear() &&
+            a.getMonth() === b.getMonth() &&
+            a.getDate() === b.getDate();
+
+        for (let i = 0; i < 42; i++) {
+            const cell = this._calDayCells[i];
+            const d = new Date(gridStart.getFullYear(), gridStart.getMonth(), gridStart.getDate() + i);
+            cell.dateObj = d;
+            cell.numLbl.text = String(d.getDate()).padStart(2, '0');
+            cell.evDot.visible = this._services.hasCalendarEvents(d);
+
+            if (d.getMonth() !== month)
+                cell.btn.add_style_class_name('other-month');
+            else
+                cell.btn.remove_style_class_name('other-month');
+
+            if (isSameDay(d, today))
+                cell.btn.add_style_class_name('today');
+            else
+                cell.btn.remove_style_class_name('today');
+
+            if (isSameDay(d, this._calSelectedDate))
+                cell.btn.add_style_class_name('selected');
+            else
+                cell.btn.remove_style_class_name('selected');
+        }
+
+        this._syncCalendarEvents();
+    }
+
+    _syncCalendarEvents() {
+        if (!this._calEventsList)
+            return;
+
+        const sel = this._calSelectedDate;
+        const today = new Date();
+        const isToday =
+            sel.getFullYear() === today.getFullYear() &&
+            sel.getMonth() === today.getMonth() &&
+            sel.getDate() === today.getDate();
+
+        const gdt = GLib.DateTime.new_local(sel.getFullYear(), sel.getMonth() + 1, sel.getDate(), 0, 0, 0);
+        this._calEventsHeader.text = isToday ? 'Today' : gdt.format('%b %-d, %Y');
+
+        const dayStart = new Date(sel.getFullYear(), sel.getMonth(), sel.getDate(), 0, 0, 0);
+        const dayEnd = new Date(sel.getFullYear(), sel.getMonth(), sel.getDate() + 1, 0, 0, 0);
+        const events = this._services.getCalendarEvents(dayStart, dayEnd);
+
+        this._calEventsList.destroy_all_children();
+        if (events.length === 0) {
+            this._calEventsList.add_child(new St.Label({
+                style_class: 'island-cal-event-empty',
+                text: 'No Events',
+            }));
+            return;
+        }
+
+        const fmtTime = (dt) => {
+            const h = dt.getHours();
+            const m = String(dt.getMinutes()).padStart(2, '0');
+            const ampm = h >= 12 ? 'PM' : 'AM';
+            const h12 = (h % 12) || 12;
+            return `${h12}:${m} ${ampm}`;
+        };
+
+        events.slice(0, 3).forEach((ev) => {
+            const row = new St.BoxLayout({
+                style_class: 'island-cal-event-row',
+                vertical: false,
+            });
+            const bar = new St.Widget({ style_class: 'island-cal-event-bar' });
+            const infoBox = new St.BoxLayout({
+                vertical: true,
+                x_expand: true,
+                style: 'spacing: 1px;',
+            });
+            const summaryLbl = new St.Label({
+                style_class: 'island-cal-event-title',
+                text: ev.summary || 'Event',
+            });
+            summaryLbl.clutter_text.ellipsize = Pango.EllipsizeMode.END;
+            const timeText = ev.allDay
+                ? 'All Day'
+                : `${fmtTime(ev.date)} – ${fmtTime(ev.end)}`;
+            const timeLbl = new St.Label({
+                style_class: 'island-cal-event-time',
+                text: timeText,
+            });
+            infoBox.add_child(summaryLbl);
+            infoBox.add_child(timeLbl);
+            row.add_child(bar);
+            row.add_child(infoBox);
+            this._calEventsList.add_child(row);
+        });
     }
 
     _syncScreencast() {
@@ -1501,7 +1937,7 @@ var DynamicIsland = class DynamicIsland {
                 this._animating = false;
                 if (!this._expanded && !this._destroyed) {
                     this._expandedBody.visible = false;
-                    this._setThemeMode(false);
+                    this._setViewMode('main');
                     this._island.remove_style_class_name('expanded');
                     this._island.set_size(-1, -1);
                     this._applyTheme();
@@ -1614,7 +2050,7 @@ var DynamicIsland = class DynamicIsland {
             this._island.set_width(targetW);
         }
 
-        const x = monitor.x + Math.round((monitor.width - EXPANDED_WIDTH) / 2);
+        const x = monitor.x + Math.round((monitor.width - CALENDAR_WIDTH) / 2);
         const y = monitor.y + TOP_MARGIN;
         this._chrome.set_position(x, y);
     }
@@ -1645,12 +2081,6 @@ var DynamicIsland = class DynamicIsland {
         if (dateMenu && dateMenu._indicator && this._notifSignalId) {
             dateMenu._indicator.disconnect(this._notifSignalId);
             this._notifSignalId = 0;
-        }
-        if (this._origDateMenuSource && dateMenu && dateMenu.menu) {
-            dateMenu.menu.sourceActor = this._origDateMenuSource;
-            if (dateMenu.menu._boxPointer)
-                dateMenu.menu._boxPointer.setPosition(this._origDateMenuSource, 0.5);
-            this._origDateMenuSource = null;
         }
 
         if (this._recTimerId) {

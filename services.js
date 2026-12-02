@@ -1,7 +1,9 @@
 'use strict';
 
 const { Gio, GLib, NM, Shell, UPowerGlib } = imports.gi;
+const Calendar = imports.ui.calendar;
 const Main = imports.ui.main;
+const MessageTray = imports.ui.messageTray;
 const Signals = imports.signals;
 const Volume = imports.ui.status.volume;
 
@@ -82,6 +84,13 @@ var SystemServices = class SystemServices {
         this._mprisPlayers = new Map();
         this._activeMprisBus = null;
 
+        // Calendar & Notifications
+        this._calendarSource = null;
+        this._calendarSignalId = 0;
+        this._notifSettings = null;
+        this._notifSettingsId = 0;
+        this._traySignalIds = [];
+
         this._initClock();
         this._initBattery();
         this._initNetwork();
@@ -89,6 +98,8 @@ var SystemServices = class SystemServices {
         this._initBrightness();
         this._initBluetooth();
         this._initMpris();
+        this._initCalendar();
+        this._initNotifications();
     }
 
     // ------------------------------------------------------------------ Clock
@@ -578,6 +589,119 @@ var SystemServices = class SystemServices {
         );
     }
 
+    // --------------------------------------------------------------- Calendar
+    _initCalendar() {
+        try {
+            this._calendarSource = new Calendar.DBusEventSource();
+            this._calendarSignalId = this._calendarSource.connect('changed', () => {
+                this.emit('calendar-changed');
+            });
+        } catch (e) {
+            log(`[LiquidIsland] Calendar init failed: ${e.message}`);
+        }
+    }
+
+    requestCalendarRange(beginDate, endDate) {
+        if (this._calendarSource) {
+            try {
+                this._calendarSource.requestRange(beginDate, endDate);
+            } catch (_e) {}
+        }
+    }
+
+    hasCalendarEvents(dayDate) {
+        if (!this._calendarSource)
+            return false;
+        try {
+            return Boolean(this._calendarSource.hasEvents(dayDate));
+        } catch (_e) {
+            return false;
+        }
+    }
+
+    getCalendarEvents(beginDate, endDate) {
+        if (!this._calendarSource)
+            return [];
+        try {
+            return this._calendarSource.getEvents(beginDate, endDate) || [];
+        } catch (_e) {
+            return [];
+        }
+    }
+
+    // ---------------------------------------------------------- Notifications
+    _initNotifications() {
+        try {
+            this._notifSettings = new Gio.Settings({
+                schema_id: 'org.gnome.desktop.notifications',
+            });
+            this._notifSettingsId = this._notifSettings.connect('changed::show-banners', () => {
+                this.emit('notifications-changed');
+            });
+            const emitNotif = () => this.emit('notifications-changed');
+            this._traySignalIds.push(
+                Main.messageTray.connect('source-added', emitNotif),
+                Main.messageTray.connect('source-removed', emitNotif),
+                Main.messageTray.connect('queue-changed', emitNotif)
+            );
+        } catch (e) {
+            log(`[LiquidIsland] Notifications init failed: ${e.message}`);
+        }
+    }
+
+    getDoNotDisturb() {
+        if (!this._notifSettings)
+            return false;
+        return !this._notifSettings.get_boolean('show-banners');
+    }
+
+    setDoNotDisturb(dnd) {
+        if (this._notifSettings)
+            this._notifSettings.set_boolean('show-banners', !dnd);
+    }
+
+    getNotifications() {
+        const items = [];
+        try {
+            const sources = Main.messageTray.getSources();
+            for (const source of sources) {
+                const notifs = source.notifications || [];
+                for (const n of notifs) {
+                    items.push({
+                        source,
+                        notification: n,
+                        title: n.title || source.title || 'Notification',
+                        body: (n.bannerBodyText || '').replace(/\s+/g, ' ').trim(),
+                        gicon: n.gicon || source.icon || null,
+                    });
+                }
+            }
+        } catch (e) {
+            log(`[LiquidIsland] getNotifications error: ${e.message}`);
+        }
+        return items.reverse();
+    }
+
+    dismissNotification(notification) {
+        try {
+            notification.destroy(MessageTray.NotificationDestroyedReason.DISMISSED);
+        } catch (_e) {}
+    }
+
+    clearAllNotifications() {
+        try {
+            const sources = [...Main.messageTray.getSources()];
+            for (const source of sources) {
+                const notifs = [...(source.notifications || [])];
+                for (const n of notifs) {
+                    try {
+                        n.destroy(MessageTray.NotificationDestroyedReason.DISMISSED);
+                    } catch (_e) {}
+                }
+            }
+        } catch (_e) {}
+    }
+
     destroy() {
         this._destroyed = true;
 
@@ -620,6 +744,17 @@ var SystemServices = class SystemServices {
         for (const entry of this._mprisPlayers.values())
             entry.proxy.disconnect(entry.sigId);
         this._mprisPlayers.clear();
+
+        if (this._calendarSource && this._calendarSignalId) {
+            this._calendarSource.disconnect(this._calendarSignalId);
+            this._calendarSignalId = 0;
+        }
+        if (this._notifSettings && this._notifSettingsId) {
+            this._notifSettings.disconnect(this._notifSettingsId);
+            this._notifSettingsId = 0;
+        }
+        this._traySignalIds.forEach(id => Main.messageTray.disconnect(id));
+        this._traySignalIds = [];
     }
 };
 

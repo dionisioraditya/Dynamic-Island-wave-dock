@@ -448,6 +448,222 @@
 }
 
 /* ==========================================================================
+   2-Column Calendar & Notifications Sub-view
+   ========================================================================== */
+
+.island-cal-view {
+    spacing: 12px;
+}
+
+.island-cal-left {
+    spacing: 8px;
+}
+
+.island-notif-scroll {
+    height: 246px;
+}
+
+.island-notif-list {
+    spacing: 6px;
+    padding-right: 4px;
+}
+
+.island-notif-empty {
+    spacing: 6px;
+    padding: 40px 10px;
+}
+
+.island-notif-empty-icon {
+    color: rgba(255, 255, 255, 0.45);
+}
+
+.island-notif-empty-text {
+    font-size: 12px;
+    font-weight: 600;
+    color: rgba(255, 255, 255, 0.55);
+}
+
+.island-notif-card {
+    spacing: 8px;
+    padding: 8px 10px;
+    border-radius: 14px;
+    background-color: rgba(255, 255, 255, 0.10);
+}
+
+.island-notif-app-icon {
+    color: #ffffff;
+}
+
+.island-notif-title {
+    font-size: 12px;
+    font-weight: 700;
+    color: #ffffff;
+}
+
+.island-notif-body {
+    font-size: 11px;
+    color: rgba(240, 245, 255, 0.78);
+}
+
+.island-notif-close-btn {
+    padding: 4px;
+    border-radius: 999px;
+    background-color: rgba(255, 255, 255, 0.10);
+    color: rgba(255, 255, 255, 0.85);
+}
+
+.island-notif-close-btn:hover {
+    background-color: rgba(239, 68, 68, 0.65);
+    color: #ffffff;
+}
+
+.island-notif-footer {
+    spacing: 8px;
+    padding: 6px 10px;
+    border-radius: 14px;
+    background-color: rgba(255, 255, 255, 0.10);
+}
+
+.island-cal-divider {
+    width: 1px;
+    background-color: rgba(255, 255, 255, 0.16);
+}
+
+.island-cal-right {
+    width: 262px;
+    spacing: 6px;
+}
+
+.island-cal-nav {
+    spacing: 4px;
+}
+
+.island-cal-nav-btn {
+    padding: 4px 6px;
+    border-radius: 999px;
+    background-color: rgba(255, 255, 255, 0.10);
+    color: #ffffff;
+}
+
+.island-cal-nav-btn:hover {
+    background-color: rgba(255, 255, 255, 0.24);
+}
+
+.island-cal-month-btn {
+    padding: 4px 8px;
+    border-radius: 999px;
+}
+
+.island-cal-month-btn:hover {
+    background-color: rgba(255, 255, 255, 0.14);
+}
+
+.island-cal-month-label {
+    font-size: 12.5px;
+    font-weight: 700;
+    color: #ffffff;
+}
+
+.island-cal-weekdays {
+    padding: 2px 0;
+}
+
+.island-cal-weekday-lbl {
+    font-size: 10.5px;
+    font-weight: 700;
+    color: rgba(230, 238, 250, 0.65);
+}
+
+.island-cal-grid {
+    spacing: 2px;
+}
+
+.island-cal-week-row {
+    spacing: 2px;
+}
+
+.island-cal-day-btn {
+    padding: 3px 0;
+    border-radius: 999px;
+    border: 1px solid transparent;
+}
+
+.island-cal-day-btn:hover {
+    background-color: rgba(255, 255, 255, 0.14);
+}
+
+.island-cal-day-btn.other-month .island-cal-day-num {
+    color: rgba(255, 255, 255, 0.35);
+}
+
+.island-cal-day-btn.selected {
+    border-color: rgba(255, 255, 255, 0.55);
+    background-color: rgba(255, 255, 255, 0.14);
+}
+
+.island-cal-day-btn.today {
+    background-color: rgba(59, 130, 246, 0.85);
+    border-color: transparent;
+}
+
+.island-cal-day-num {
+    font-size: 11px;
+    font-weight: 600;
+    color: #ffffff;
+}
+
+.island-cal-event-dot {
+    width: 3px;
+    height: 3px;
+    border-radius: 999px;
+    background-color: #93c5fd;
+    margin-top: 1px;
+}
+
+.island-cal-events-box {
+    spacing: 4px;
+    padding: 7px 10px;
+    border-radius: 14px;
+    background-color: rgba(255, 255, 255, 0.10);
+}
+
+.island-cal-events-header {
+    font-size: 11px;
+    font-weight: 700;
+    color: rgba(235, 242, 255, 0.78);
+}
+
+.island-cal-events-list {
+    spacing: 4px;
+}
+
+.island-cal-event-empty {
+    font-size: 11px;
+    color: rgba(255, 255, 255, 0.55);
+}
+
+.island-cal-event-row {
+    spacing: 6px;
+}
+
+.island-cal-event-bar {
+    width: 3px;
+    border-radius: 999px;
+    background-color: #60a5fa;
+}
+
+.island-cal-event-title {
+    font-size: 11.5px;
+    font-weight: 600;
+    color: #ffffff;
+}
+
+.island-cal-event-time {
+    font-size: 10px;
+    color: rgba(235, 242, 255, 0.72);
+}
+
+/* ==========================================================================
    Liquid Glass Bottom Dock (padding prevents DashSlideContainer clip on hover)
    ========================================================================== */
 
