@@ -664,40 +664,48 @@
 }
 
 /* ==========================================================================
-   Power Options Sub-view
+   Power Options Sub-view (Vertical List)
    ========================================================================== */
 
-.island-power-pill {
-    padding: 12px 10px;
-    border-radius: 14px;
-    background-color: rgba(255, 255, 255, 0.14);
+.island-power-list {
+    spacing: 6px;
+}
+
+.island-power-row {
+    padding: 9px 12px;
+    border-radius: 13px;
+    background-color: rgba(255, 255, 255, 0.12);
     color: #f8fafc;
 }
 
-.island-power-pill:hover {
-    background-color: rgba(255, 255, 255, 0.24);
+.island-power-row:hover {
+    background-color: rgba(255, 255, 255, 0.22);
 }
 
-.island-power-pill.warn {
-    background-color: rgba(245, 158, 11, 0.28);
+.island-power-row.warn {
+    background-color: rgba(245, 158, 11, 0.24);
 }
 
-.island-power-pill.warn:hover {
-    background-color: rgba(245, 158, 11, 0.48);
+.island-power-row.warn:hover {
+    background-color: rgba(245, 158, 11, 0.44);
 }
 
-.island-power-pill.danger {
-    background-color: rgba(239, 68, 68, 0.34);
+.island-power-row.danger {
+    background-color: rgba(239, 68, 68, 0.30);
 }
 
-.island-power-pill.danger:hover {
-    background-color: rgba(239, 68, 68, 0.56);
+.island-power-row.danger:hover {
+    background-color: rgba(239, 68, 68, 0.52);
 }
 
 .island-power-label {
     font-size: 12px;
-    font-weight: 700;
+    font-weight: 600;
     color: #ffffff;
+}
+
+.island-power-chevron {
+    color: rgba(255, 255, 255, 0.55);
 }
 
 /* ==========================================================================

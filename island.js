@@ -379,10 +379,6 @@ var DynamicIsland = class DynamicIsland {
             const app = Shell.AppSystem.get_default().lookup_app('gnome-control-center.desktop');
             if (app) app.activate();
         });
-        const lockBtn = makeHeaderIconBtn('system-lock-screen-symbolic', () => {
-            this.collapse();
-            SystemActions.getDefault().activateLockScreen();
-        });
         this._powerBtn = makeHeaderIconBtn('system-shutdown-symbolic', () => {
             this._setViewMode(this._viewMode === 'power' ? 'main' : 'power');
         });
@@ -394,7 +390,6 @@ var DynamicIsland = class DynamicIsland {
         headerRow.add_child(this._notifBtn);
         headerRow.add_child(overviewBtn);
         headerRow.add_child(settingsBtn);
-        headerRow.add_child(lockBtn);
         headerRow.add_child(this._powerBtn);
         headerRow.add_child(this._editThemeBtn);
 
@@ -527,28 +522,33 @@ var DynamicIsland = class DynamicIsland {
 
     _buildPowerView() {
         this._powerView = new St.BoxLayout({
-            style_class: 'island-subview',
+            style_class: 'island-power-list',
             vertical: true,
             visible: false,
         });
 
-        const makePowerBtn = (iconName, labelText, extraClass, actionFn) => {
+        const makePowerRow = (iconName, labelText, extraClass, actionFn) => {
             const btn = new St.Button({
-                style_class: `island-power-pill ${extraClass || ''}`,
+                style_class: `island-power-row ${extraClass || ''}`,
                 x_expand: true,
                 can_focus: true,
             });
             const box = new St.BoxLayout({
                 vertical: false,
                 y_align: Clutter.ActorAlign.CENTER,
-                x_align: Clutter.ActorAlign.CENTER,
-                style: 'spacing: 8px;',
+                style: 'spacing: 10px;',
             });
             box.add_child(new St.Icon({ icon_name: iconName, icon_size: 16 }));
             box.add_child(new St.Label({
                 text: labelText,
                 style_class: 'island-power-label',
+                x_expand: true,
                 y_align: Clutter.ActorAlign.CENTER,
+            }));
+            box.add_child(new St.Icon({
+                icon_name: 'go-next-symbolic',
+                icon_size: 13,
+                style_class: 'island-power-chevron',
             }));
             btn.set_child(box);
             btn.connect('clicked', () => {
@@ -558,24 +558,21 @@ var DynamicIsland = class DynamicIsland {
             return btn;
         };
 
-        const row1 = new St.BoxLayout({ style_class: 'island-toggles-row', vertical: false });
-        row1.add_child(makePowerBtn('media-playback-pause-symbolic', 'Suspend', '', () => {
+        this._powerView.add_child(makePowerRow('system-lock-screen-symbolic', 'Lock Screen', '', () => {
+            SystemActions.getDefault().activateLockScreen();
+        }));
+        this._powerView.add_child(makePowerRow('media-playback-pause-symbolic', 'Suspend', '', () => {
             SystemActions.getDefault().activateSuspend();
         }));
-        row1.add_child(makePowerBtn('system-log-out-symbolic', 'Log Out', '', () => {
+        this._powerView.add_child(makePowerRow('system-log-out-symbolic', 'Log Out', '', () => {
             SystemActions.getDefault().activateLogout();
         }));
-
-        const row2 = new St.BoxLayout({ style_class: 'island-toggles-row', vertical: false });
-        row2.add_child(makePowerBtn('system-reboot-symbolic', 'Restart', 'warn', () => {
+        this._powerView.add_child(makePowerRow('system-reboot-symbolic', 'Restart', 'warn', () => {
             SystemActions.getDefault().activateRestart();
         }));
-        row2.add_child(makePowerBtn('system-shutdown-symbolic', 'Power Off', 'danger', () => {
+        this._powerView.add_child(makePowerRow('system-shutdown-symbolic', 'Power Off', 'danger', () => {
             SystemActions.getDefault().activatePowerOff();
         }));
-
-        this._powerView.add_child(row1);
-        this._powerView.add_child(row2);
     }
 
     _buildCalendarView() {
