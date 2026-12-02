@@ -1,6 +1,6 @@
 'use strict';
 
-const { Clutter, Gio, GLib, Gtk, Pango, St, Shell } = imports.gi;
+const { Clutter, Gio, GLib, Gtk, Meta, Pango, St, Shell } = imports.gi;
 const Main = imports.ui.main;
 const Slider = imports.ui.slider;
 const SystemActions = imports.misc.systemActions;
@@ -142,11 +142,6 @@ var DynamicIsland = class DynamicIsland {
             y_align: Clutter.ActorAlign.START,
         });
 
-        this._islandHoverZone.connect('notify::hover', () => {
-            if (this._islandHoverZone.hover)
-                this._cancelAutoHideTimer();
-        });
-
         // Main morphing pill/card container
         this._island = new St.BoxLayout({
             style_class: 'liquid-island-pill',
@@ -159,8 +154,6 @@ var DynamicIsland = class DynamicIsland {
 
         this._island.connect('notify::hover', () => {
             this._applyTheme();
-            if (this._island.hover)
-                this._cancelAutoHideTimer();
         });
         this._island.connect('button-press-event', (_actor, event) => {
             if (!this._expanded) {
@@ -2007,7 +2000,7 @@ var DynamicIsland = class DynamicIsland {
             height: targetH,
             duration,
             mode,
-            onComplete: () => {
+            onStopped: () => {
                 this._animating = false;
                 if (this._expanded && !this._destroyed)
                     this._island.set_height(-1);
@@ -2055,7 +2048,7 @@ var DynamicIsland = class DynamicIsland {
             height: targetH,
             duration,
             mode,
-            onComplete: () => {
+            onStopped: () => {
                 this._animating = false;
                 if (!this._expanded && !this._destroyed) {
                     this._expandedBody.visible = false;
@@ -2076,15 +2069,25 @@ var DynamicIsland = class DynamicIsland {
         if (Main.overview && Main.overview.visible)
             return false;
         const primaryIdx = Main.layoutManager.primaryIndex;
+        const mon = Main.layoutManager.primaryMonitor;
         const ws = global.workspace_manager.get_active_workspace();
         if (!ws)
             return false;
         return ws.list_windows().some((w) => {
             if (!w || w.minimized || !w.showing_on_its_workspace())
                 return false;
+            if (w.window_type !== Meta.WindowType.NORMAL || w.skip_taskbar)
+                return false;
             if (w.get_monitor() !== primaryIdx)
                 return false;
-            return w.is_fullscreen() || (w.maximized_horizontally && w.maximized_vertically);
+            if (w.is_fullscreen() || (w.maximized_horizontally && w.maximized_vertically))
+                return true;
+            if (mon) {
+                const r = w.get_frame_rect();
+                if (r.y <= mon.y + 8 && r.width >= mon.width - 4 && r.height >= mon.height - 60)
+                    return true;
+            }
+            return false;
         });
     }
 
@@ -2116,7 +2119,7 @@ var DynamicIsland = class DynamicIsland {
         if (this._fullscreenBlocked) {
             if (!this._expanded && !this._isPointerInRevealZone())
                 this._setAutoHidden(true);
-            else if (!this._expanded && !this._islandAutoHidden)
+            else if (!this._islandAutoHidden)
                 this._startRevealLeaveWatch();
         } else {
             this._cancelAutoHideTimer();
@@ -2132,13 +2135,16 @@ var DynamicIsland = class DynamicIsland {
     }
 
     _startRevealLeaveWatch() {
-        if (this._autoHideTimerId || !this._fullscreenBlocked || this._expanded || this._destroyed)
+        if (this._autoHideTimerId || !this._fullscreenBlocked || this._destroyed)
             return;
         this._autoHideTimerId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 120, () => {
-            if (this._destroyed || !this._fullscreenBlocked || this._expanded || this._islandAutoHidden) {
+            if (this._destroyed || !this._fullscreenBlocked || this._islandAutoHidden) {
                 this._autoHideTimerId = 0;
                 return GLib.SOURCE_REMOVE;
             }
+            if (this._expanded)
+                return GLib.SOURCE_CONTINUE;
+
             if (!this._isPointerInRevealZone()) {
                 this._autoHideTimerId = 0;
                 this._setAutoHidden(true);
@@ -2163,7 +2169,11 @@ var DynamicIsland = class DynamicIsland {
             return;
         this._islandAutoHidden = hidden;
 
-        const { duration, mode } = this._getAnimSpec();
+        const { duration } = this._getAnimSpec();
+        const t = this._themeManager ? this._themeManager.getTheme() : { bounce: true };
+        const revealMode = t.bounce
+            ? Clutter.AnimationMode.EASE_OUT_BACK
+            : Clutter.AnimationMode.EASE_OUT_CUBIC;
 
         if (hidden) {
             this._islandHoverZone.reactive = false;
@@ -2172,7 +2182,7 @@ var DynamicIsland = class DynamicIsland {
             this._island.ease({
                 translation_y: -52,
                 opacity: 0,
-                duration: Math.max(140, Math.round(duration * 0.7)),
+                duration: Math.max(140, Math.round(duration * 0.65)),
                 mode: Clutter.AnimationMode.EASE_OUT_CUBIC,
                 onComplete: () => {
                     if (this._islandAutoHidden && !this._destroyed) {
@@ -2183,23 +2193,17 @@ var DynamicIsland = class DynamicIsland {
             });
 
             this._thinBar.visible = true;
+            this._thinBar.opacity = 0;
             this._thinBar.remove_all_transitions();
             this._thinBar.ease({
                 opacity: 255,
-                duration: Math.max(140, Math.round(duration * 0.7)),
+                duration: Math.max(140, Math.round(duration * 0.65)),
                 mode: Clutter.AnimationMode.EASE_OUT_QUAD,
             });
         } else {
             this._thinBar.remove_all_transitions();
-            this._thinBar.ease({
-                opacity: 0,
-                duration: Math.min(140, Math.round(duration * 0.45)),
-                mode: Clutter.AnimationMode.EASE_OUT_QUAD,
-                onComplete: () => {
-                    if (!this._islandAutoHidden && !this._destroyed)
-                        this._thinBar.visible = false;
-                },
-            });
+            this._thinBar.opacity = 0;
+            this._thinBar.visible = false;
 
             this._islandHoverZone.visible = true;
             this._islandHoverZone.reactive = true;
@@ -2208,9 +2212,13 @@ var DynamicIsland = class DynamicIsland {
             this._island.remove_all_transitions();
             this._island.ease({
                 translation_y: 0,
-                opacity: 255,
                 duration,
-                mode,
+                mode: revealMode,
+            });
+            this._island.ease({
+                opacity: 255,
+                duration: 150,
+                mode: Clutter.AnimationMode.EASE_OUT_QUAD,
             });
         }
     }
