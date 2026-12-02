@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-UUID="liquid-island@diordty.local"
+UUID="liquid-island@wave-dock.github.io"
 DEST="$HOME/.local/share/gnome-shell/extensions/$UUID"
 SRC_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 

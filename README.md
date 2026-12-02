@@ -44,8 +44,8 @@ Then reload GNOME Shell:
 Disable via **Extension Manager** or terminal:
 
 ```bash
-gnome-extensions disable liquid-island@diordty.local
-rm -rf ~/.local/share/gnome-shell/extensions/liquid-island@diordty.local
+gnome-extensions disable liquid-island@wave-dock.github.io
+rm -rf ~/.local/share/gnome-shell/extensions/liquid-island@wave-dock.github.io
 ```
 
 Then reload GNOME Shell (`Alt + F2` → `r` → `Enter`) to return to the stock top bar and dock.
