@@ -145,8 +145,6 @@ var DynamicIsland = class DynamicIsland {
         this._islandHoverZone.connect('notify::hover', () => {
             if (this._islandHoverZone.hover)
                 this._cancelAutoHideTimer();
-            else
-                this._scheduleAutoHide();
         });
 
         // Main morphing pill/card container
@@ -163,8 +161,6 @@ var DynamicIsland = class DynamicIsland {
             this._applyTheme();
             if (this._island.hover)
                 this._cancelAutoHideTimer();
-            else
-                this._scheduleAutoHide();
         });
         this._island.connect('button-press-event', (_actor, event) => {
             if (!this._expanded) {
@@ -192,8 +188,6 @@ var DynamicIsland = class DynamicIsland {
         this._thinBar.connect('notify::hover', () => {
             if (this._thinBar.hover)
                 this._revealFromAutoHide();
-            else
-                this._scheduleAutoHide();
         });
 
         this._buildCollapsedRow();
@@ -2106,11 +2100,15 @@ var DynamicIsland = class DynamicIsland {
     }
 
     _isPointerInRevealZone() {
-        return Boolean(
-            (this._islandHoverZone && this._islandHoverZone.hover) ||
-            (this._island && this._island.hover) ||
-            (this._thinBar && this._thinBar.hover)
-        );
+        const monitor = Main.layoutManager.primaryMonitor;
+        if (!monitor)
+            return false;
+        const [px, py] = global.get_pointer();
+        const [cw] = this._getCollapsedDimensions();
+        const halfW = Math.max(cw, 180) / 2 + 16;
+        const centerX = monitor.x + monitor.width / 2;
+        return py >= monitor.y && py <= monitor.y + 48 &&
+               px >= centerX - halfW && px <= centerX + halfW;
     }
 
     _updateFullscreenAutoHide() {
@@ -2118,6 +2116,8 @@ var DynamicIsland = class DynamicIsland {
         if (this._fullscreenBlocked) {
             if (!this._expanded && !this._isPointerInRevealZone())
                 this._setAutoHidden(true);
+            else if (!this._expanded && !this._islandAutoHidden)
+                this._startRevealLeaveWatch();
         } else {
             this._cancelAutoHideTimer();
             this._setAutoHidden(false);
@@ -2131,23 +2131,31 @@ var DynamicIsland = class DynamicIsland {
         }
     }
 
-    _scheduleAutoHide() {
-        this._cancelAutoHideTimer();
-        if (!this._fullscreenBlocked || this._expanded || this._destroyed)
+    _startRevealLeaveWatch() {
+        if (this._autoHideTimerId || !this._fullscreenBlocked || this._expanded || this._destroyed)
             return;
-        this._autoHideTimerId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 320, () => {
-            this._autoHideTimerId = 0;
-            if (!this._destroyed && this._fullscreenBlocked &&
-                !this._expanded && !this._isPointerInRevealZone()) {
-                this._setAutoHidden(true);
+        this._autoHideTimerId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 120, () => {
+            if (this._destroyed || !this._fullscreenBlocked || this._expanded || this._islandAutoHidden) {
+                this._autoHideTimerId = 0;
+                return GLib.SOURCE_REMOVE;
             }
-            return GLib.SOURCE_REMOVE;
+            if (!this._isPointerInRevealZone()) {
+                this._autoHideTimerId = 0;
+                this._setAutoHidden(true);
+                return GLib.SOURCE_REMOVE;
+            }
+            return GLib.SOURCE_CONTINUE;
         });
+    }
+
+    _scheduleAutoHide() {
+        this._startRevealLeaveWatch();
     }
 
     _revealFromAutoHide() {
         this._cancelAutoHideTimer();
         this._setAutoHidden(false);
+        this._startRevealLeaveWatch();
     }
 
     _setAutoHidden(hidden) {
