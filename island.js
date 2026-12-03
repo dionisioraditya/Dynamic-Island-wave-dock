@@ -272,12 +272,14 @@ var DynamicIsland = class DynamicIsland {
             text: '--:--',
             y_align: Clutter.ActorAlign.CENTER,
         });
+        this._clockLabel.clutter_text.ellipsize = Pango.EllipsizeMode.NONE;
 
         this._dateDotLabel = new St.Label({
             style_class: 'island-date-label',
             text: '',
             y_align: Clutter.ActorAlign.CENTER,
         });
+        this._dateDotLabel.clutter_text.ellipsize = Pango.EllipsizeMode.NONE;
 
         this._miniMediaBox = new St.BoxLayout({
             style_class: 'island-mini-media',
@@ -323,6 +325,7 @@ var DynamicIsland = class DynamicIsland {
             text: '0:00',
             y_align: Clutter.ActorAlign.CENTER,
         });
+        this._recPillLabel.clutter_text.ellipsize = Pango.EllipsizeMode.NONE;
         const recStopIcon = new St.Icon({
             icon_name: 'media-playback-stop-symbolic',
             icon_size: 12,
@@ -2452,10 +2455,8 @@ var DynamicIsland = class DynamicIsland {
         if (!monitor)
             return;
 
-        if (!this._expanded && !this._animating) {
-            const [targetW] = this._getCollapsedDimensions();
-            this._island.set_width(targetW);
-        }
+        if (!this._expanded && !this._animating)
+            this._island.set_size(-1, -1);
 
         const x = monitor.x + Math.round((monitor.width - CALENDAR_WIDTH) / 2);
         const y = monitor.y;

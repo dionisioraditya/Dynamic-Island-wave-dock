@@ -90,6 +90,7 @@
     font-size: 11px;
     font-weight: 600;
     color: #e6fbf2;
+    max-width: 120px;
 }
 
 .island-rec-pill {
