@@ -516,16 +516,8 @@ var DynamicIsland = class DynamicIsland {
         });
         this._profileNameLabel.clutter_text.ellipsize = Pango.EllipsizeMode.END;
 
-        this._profileSubLabel = new St.Label({
-            style_class: 'island-profile-sub',
-            text: 'User Account',
-            x_align: Clutter.ActorAlign.CENTER,
-        });
-        this._profileSubLabel.clutter_text.ellipsize = Pango.EllipsizeMode.END;
-
         profileBox.add_child(this._profileAvatar);
         profileBox.add_child(this._profileNameLabel);
-        profileBox.add_child(this._profileSubLabel);
         this._profileBtn.set_child(profileBox);
         this._profileBtn.connect('clicked', () => {
             this.collapse();
@@ -2622,7 +2614,6 @@ var DynamicIsland = class DynamicIsland {
         const displayName = (rawReal && rawReal.trim()) ? rawReal.trim() : uname;
 
         this._profileNameLabel.text = displayName;
-        this._profileSubLabel.text = displayName === uname ? 'User Account' : `@${uname}`;
         this._profileInitialLabel.text = displayName.slice(0, 1).toUpperCase() || 'U';
 
         const candidates = [];
