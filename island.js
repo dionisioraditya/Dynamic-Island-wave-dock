@@ -52,6 +52,10 @@ var DynamicIsland = class DynamicIsland {
         this._fsCheckTimerId = 0;
         this._fsSignalIds = [];
         this._updatingSliders = false;
+        this._acctUserPath = null;
+        this._acctDbusSubId = 0;
+        this._profileIconFile = '';
+        this._profileRealName = '';
         this._mediaCards = new Map();
         this._mediaOrder = [];
         this._mediaIndex = 0;
@@ -475,7 +479,92 @@ var DynamicIsland = class DynamicIsland {
             vertical: true,
         });
 
-        // Screen Recording Banner (visible in expanded view while recording)
+        // 1. Hero Row: User Profile Card (left) + Vertical Quick Toggles (right)
+        const profileTogglesRow = new St.BoxLayout({
+            style_class: 'island-profile-toggles-row',
+            vertical: false,
+        });
+
+        this._profileBtn = new St.Button({
+            style_class: 'island-profile-card',
+            can_focus: true,
+            y_expand: true,
+        });
+        const profileBox = new St.BoxLayout({
+            style_class: 'island-profile-inner',
+            vertical: true,
+            x_align: Clutter.ActorAlign.CENTER,
+            y_align: Clutter.ActorAlign.CENTER,
+        });
+        this._profileAvatar = new St.Bin({
+            style_class: 'island-profile-avatar',
+            x_align: Clutter.ActorAlign.CENTER,
+            y_align: Clutter.ActorAlign.CENTER,
+        });
+        this._profileInitialLabel = new St.Label({
+            style_class: 'island-profile-initial',
+            text: (GLib.get_user_name() || 'U').slice(0, 1).toUpperCase(),
+            x_align: Clutter.ActorAlign.CENTER,
+            y_align: Clutter.ActorAlign.CENTER,
+        });
+        this._profileAvatar.set_child(this._profileInitialLabel);
+
+        this._profileNameLabel = new St.Label({
+            style_class: 'island-profile-name',
+            text: GLib.get_user_name() || 'User',
+            x_align: Clutter.ActorAlign.CENTER,
+        });
+        this._profileNameLabel.clutter_text.ellipsize = Pango.EllipsizeMode.END;
+
+        this._profileSubLabel = new St.Label({
+            style_class: 'island-profile-sub',
+            text: 'User Account',
+            x_align: Clutter.ActorAlign.CENTER,
+        });
+        this._profileSubLabel.clutter_text.ellipsize = Pango.EllipsizeMode.END;
+
+        profileBox.add_child(this._profileAvatar);
+        profileBox.add_child(this._profileNameLabel);
+        profileBox.add_child(this._profileSubLabel);
+        this._profileBtn.set_child(profileBox);
+        this._profileBtn.connect('clicked', () => {
+            this.collapse();
+            try {
+                Gio.Subprocess.new(['gnome-control-center', 'user-accounts'], Gio.SubprocessFlags.NONE);
+            } catch (_e) {
+                const app = Shell.AppSystem.get_default().lookup_app('gnome-control-center.desktop');
+                if (app) app.activate();
+            }
+        });
+
+        const togglesCol = new St.BoxLayout({
+            style_class: 'island-toggles-col',
+            vertical: true,
+            x_expand: true,
+            y_expand: true,
+        });
+
+        this._wifiToggleBtn = this._createTogglePill('network-wireless-symbolic', 'Wi-Fi', () => {
+            this._services.toggleWifi();
+        });
+        this._btToggleBtn = this._createTogglePill('bluetooth-active-symbolic', 'Bluetooth', () => {
+            this._services.toggleBluetooth();
+        });
+        this._muteToggleBtn = this._createTogglePill('audio-volume-high-symbolic', 'Audio', () => {
+            this._services.toggleMute();
+        });
+        this._wifiToggleBtn.btn.y_expand = true;
+        this._btToggleBtn.btn.y_expand = true;
+        this._muteToggleBtn.btn.y_expand = true;
+
+        togglesCol.add_child(this._wifiToggleBtn.btn);
+        togglesCol.add_child(this._btToggleBtn.btn);
+        togglesCol.add_child(this._muteToggleBtn.btn);
+
+        profileTogglesRow.add_child(this._profileBtn);
+        profileTogglesRow.add_child(togglesCol);
+
+        // 2. Screen Recording Banner (visible in expanded view while recording)
         this._recBanner = new St.BoxLayout({
             style_class: 'island-rec-banner',
             vertical: false,
@@ -506,10 +595,11 @@ var DynamicIsland = class DynamicIsland {
         this._recBanner.add_child(this._recBannerLabel);
         this._recBanner.add_child(recBannerStopBtn);
 
-        // 2. Horizontal Scrollable Media Player Carousel
+        // 3. Dynamic Horizontal Scrollable Media Player Carousel (shown only when players active)
         this._mediaSection = new St.BoxLayout({
             style_class: 'island-media-section',
             vertical: true,
+            visible: false,
         });
 
         this._mediaViewport = new St.Widget({
@@ -540,29 +630,6 @@ var DynamicIsland = class DynamicIsland {
         this._mediaSection.add_child(this._mediaViewport);
         this._mediaSection.add_child(this._mediaDotsBox);
 
-        this._placeholderMediaCard = this._createMediaCard(null);
-        this._mediaTrack.add_child(this._placeholderMediaCard.card);
-
-        // 3. Quick Toggles Grid (Wi-Fi, Bluetooth, Audio)
-        const togglesRow = new St.BoxLayout({
-            style_class: 'island-toggles-row',
-            vertical: false,
-        });
-
-        this._wifiToggleBtn = this._createTogglePill('network-wireless-symbolic', 'Wi-Fi', () => {
-            this._services.toggleWifi();
-        });
-        this._btToggleBtn = this._createTogglePill('bluetooth-active-symbolic', 'Bluetooth', () => {
-            this._services.toggleBluetooth();
-        });
-        this._muteToggleBtn = this._createTogglePill('audio-volume-high-symbolic', 'Audio', () => {
-            this._services.toggleMute();
-        });
-
-        togglesRow.add_child(this._wifiToggleBtn.btn);
-        togglesRow.add_child(this._btToggleBtn.btn);
-        togglesRow.add_child(this._muteToggleBtn.btn);
-
         // 4. Sliders (Volume & Brightness)
         const slidersBox = new St.BoxLayout({
             style_class: 'island-sliders-box',
@@ -581,10 +648,12 @@ var DynamicIsland = class DynamicIsland {
         slidersBox.add_child(this._volSliderRow.row);
         slidersBox.add_child(this._brightSliderRow.row);
 
+        this._mainView.add_child(profileTogglesRow);
         this._mainView.add_child(this._recBanner);
         this._mainView.add_child(this._mediaSection);
-        this._mainView.add_child(togglesRow);
         this._mainView.add_child(slidersBox);
+
+        this._initUserProfile();
 
         this._buildThemeView();
         this._buildCalendarView();
@@ -1999,8 +2068,7 @@ var DynamicIsland = class DynamicIsland {
             const prevActiveBus = this._mediaOrder[this._mediaIndex] || null;
 
             this._mediaTrack.get_children().forEach(ch => {
-                if (ch !== this._placeholderMediaCard.card)
-                    this._mediaTrack.remove_child(ch);
+                this._mediaTrack.remove_child(ch);
             });
 
             // Destroy cards for removed players
@@ -2012,9 +2080,9 @@ var DynamicIsland = class DynamicIsland {
             }
 
             if (nextOrder.length === 0) {
-                this._placeholderMediaCard.card.visible = true;
+                this._mediaSection.visible = false;
             } else {
-                this._placeholderMediaCard.card.visible = false;
+                this._mediaSection.visible = true;
                 nextOrder.forEach((bus) => {
                     let cardObj = this._mediaCards.get(bus);
                     if (!cardObj) {
@@ -2463,8 +2531,128 @@ var DynamicIsland = class DynamicIsland {
         this._chrome.set_position(x, y);
     }
 
+    _initUserProfile() {
+        const uname = GLib.get_user_name() || 'user';
+        this._syncProfile();
+
+        Gio.DBus.system.call(
+            'org.freedesktop.Accounts',
+            '/org/freedesktop/Accounts',
+            'org.freedesktop.Accounts',
+            'FindUserByName',
+            GLib.Variant.new_tuple([GLib.Variant.new_string(uname)]),
+            GLib.VariantType.new('(o)'),
+            Gio.DBusCallFlags.NONE,
+            -1,
+            null,
+            (conn, res) => {
+                if (this._destroyed)
+                    return;
+                try {
+                    const out = conn.call_finish(res);
+                    const [userPath] = out.deep_unpack();
+                    if (!userPath)
+                        return;
+                    this._acctUserPath = userPath;
+                    this._fetchAccountsProps(userPath);
+                    this._acctDbusSubId = Gio.DBus.system.signal_subscribe(
+                        'org.freedesktop.Accounts',
+                        'org.freedesktop.DBus.Properties',
+                        'PropertiesChanged',
+                        userPath,
+                        null,
+                        Gio.DBusSignalFlags.NONE,
+                        (_c, _sender, _path, _iface, _signal, params) => {
+                            if (this._destroyed)
+                                return;
+                            try {
+                                const [ifaceName, changed] = params.deep_unpack();
+                                if (ifaceName === 'org.freedesktop.Accounts.User' && changed) {
+                                    const unpack = (v) => (v && typeof v.deep_unpack === 'function') ? v.deep_unpack() : v;
+                                    if (changed.IconFile !== undefined)
+                                        this._profileIconFile = String(unpack(changed.IconFile) || '');
+                                    if (changed.RealName !== undefined)
+                                        this._profileRealName = String(unpack(changed.RealName) || '');
+                                    this._syncProfile();
+                                }
+                            } catch (_e) {}
+                        }
+                    );
+                } catch (_e) {}
+            }
+        );
+    }
+
+    _fetchAccountsProps(userPath) {
+        Gio.DBus.system.call(
+            'org.freedesktop.Accounts',
+            userPath,
+            'org.freedesktop.DBus.Properties',
+            'GetAll',
+            GLib.Variant.new_tuple([GLib.Variant.new_string('org.freedesktop.Accounts.User')]),
+            GLib.VariantType.new('(a{sv})'),
+            Gio.DBusCallFlags.NONE,
+            -1,
+            null,
+            (conn, res) => {
+                if (this._destroyed)
+                    return;
+                try {
+                    const out = conn.call_finish(res);
+                    const [props] = out.deep_unpack();
+                    if (props) {
+                        const unpack = (v) => (v && typeof v.deep_unpack === 'function') ? v.deep_unpack() : v;
+                        if (props.IconFile !== undefined)
+                            this._profileIconFile = String(unpack(props.IconFile) || '');
+                        if (props.RealName !== undefined)
+                            this._profileRealName = String(unpack(props.RealName) || '');
+                        this._syncProfile();
+                    }
+                } catch (_e) {}
+            }
+        );
+    }
+
+    _syncProfile() {
+        if (this._destroyed || !this._profileAvatar)
+            return;
+        const uname = GLib.get_user_name() || 'user';
+        const glReal = GLib.get_real_name();
+        const rawReal = this._profileRealName || (glReal && glReal !== 'Unknown' ? glReal : '');
+        const displayName = (rawReal && rawReal.trim()) ? rawReal.trim() : uname;
+
+        this._profileNameLabel.text = displayName;
+        this._profileSubLabel.text = displayName === uname ? 'User Account' : `@${uname}`;
+        this._profileInitialLabel.text = displayName.slice(0, 1).toUpperCase() || 'U';
+
+        const candidates = [];
+        if (this._profileIconFile)
+            candidates.push(this._profileIconFile);
+        candidates.push(`/var/lib/AccountsService/icons/${uname}`);
+        candidates.push(GLib.build_filenamev([GLib.get_home_dir(), '.face']));
+        candidates.push(GLib.build_filenamev([GLib.get_home_dir(), '.face.icon']));
+
+        const validPath = candidates.find(p => p && GLib.file_test(p, GLib.FileTest.IS_REGULAR));
+        if (validPath) {
+            const uri = Gio.File.new_for_path(validPath).get_uri();
+            this._profileInitialLabel.visible = false;
+            this._profileAvatar.remove_style_class_name('no-avatar');
+            this._profileAvatar.set_style(
+                `background-image: url("${uri}"); background-size: cover;`
+            );
+        } else {
+            this._profileInitialLabel.visible = true;
+            this._profileAvatar.add_style_class_name('no-avatar');
+            this._profileAvatar.set_style(null);
+        }
+    }
+
     destroy() {
         this._destroyed = true;
+        if (this._acctDbusSubId) {
+            try { Gio.DBus.system.signal_unsubscribe(this._acctDbusSubId); } catch (_e) {}
+            this._acctDbusSubId = 0;
+        }
         this._releaseHexFocus();
         this._removeOutsideDismiss();
         this._cancelAutoHideTimer();

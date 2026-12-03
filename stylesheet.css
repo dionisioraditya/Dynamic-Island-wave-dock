@@ -293,6 +293,65 @@
     background-color: rgba(255, 255, 255, 0.22);
 }
 
+.island-profile-toggles-row {
+    spacing: 10px;
+}
+
+.island-profile-card {
+    width: 146px;
+    padding: 10px 10px;
+    border-radius: 16px;
+    background-gradient-direction: vertical;
+    background-gradient-start: rgba(255, 255, 255, 0.14);
+    background-gradient-end: rgba(16, 20, 28, 0.24);
+}
+
+.island-profile-card:hover {
+    background-gradient-start: rgba(255, 255, 255, 0.20);
+    background-gradient-end: rgba(24, 30, 42, 0.30);
+}
+
+.island-profile-inner {
+    spacing: 4px;
+}
+
+.island-profile-avatar {
+    width: 60px;
+    height: 60px;
+    border-radius: 999px;
+    margin-bottom: 4px;
+    border: 2px solid rgba(255, 255, 255, 0.26);
+    background-color: transparent;
+}
+
+.island-profile-avatar.no-avatar {
+    background-gradient-direction: vertical;
+    background-gradient-start: #c4885a;
+    background-gradient-end: #9d633b;
+}
+
+.island-profile-initial {
+    font-size: 25px;
+    font-weight: 700;
+    color: #ffffff;
+}
+
+.island-profile-name {
+    font-size: 12.5px;
+    font-weight: 700;
+    color: #ffffff;
+}
+
+.island-profile-sub {
+    font-size: 10.5px;
+    font-weight: 500;
+    color: rgba(240, 245, 255, 0.72);
+}
+
+.island-toggles-col {
+    spacing: 7px;
+}
+
 .island-toggles-row {
     spacing: 8px;
 }
