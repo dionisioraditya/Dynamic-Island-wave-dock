@@ -5,7 +5,7 @@ const Main = imports.ui.main;
 const Slider = imports.ui.slider;
 const SystemActions = imports.misc.systemActions;
 const Me = imports.misc.extensionUtils.getCurrentExtension();
-const { THEME_PRESETS, hslToRgb } = Me.imports.theme;
+const { THEME_PRESETS, hslToRgb, hexToHsl } = Me.imports.theme;
 
 const COLLAPSED_MAX_WIDTH = 400;
 const EXPANDED_WIDTH = 420;
@@ -29,6 +29,8 @@ var DynamicIsland = class DynamicIsland {
         this._calSelectedDate = new Date();
         this._activeColorSlot = 'color1';
         this._updatingThemeUI = false;
+        this._editingHex = false;
+        this._hexModalGrab = null;
         this._updatingNotifUI = false;
         this._destroyed = false;
         this._serviceSignals = [];
@@ -142,6 +144,25 @@ var DynamicIsland = class DynamicIsland {
             y_align: Clutter.ActorAlign.START,
         });
 
+        this._islandStack = new St.Widget({
+            layout_manager: new Clutter.BinLayout(),
+            x_align: Clutter.ActorAlign.CENTER,
+            y_align: Clutter.ActorAlign.START,
+        });
+
+        this._blurActor = new St.Widget({
+            name: 'liquidIslandBlur',
+            reactive: false,
+            x_align: Clutter.ActorAlign.CENTER,
+            y_align: Clutter.ActorAlign.START,
+        });
+        this._blurEffect = new Shell.BlurEffect({
+            brightness: 1.0,
+            sigma: 20,
+            mode: Shell.BlurMode.BACKGROUND,
+        });
+        this._blurActor.add_effect(this._blurEffect);
+
         // Main morphing pill/card container
         this._island = new St.BoxLayout({
             style_class: 'liquid-island-pill',
@@ -152,8 +173,24 @@ var DynamicIsland = class DynamicIsland {
             x_align: Clutter.ActorAlign.CENTER,
         });
 
+        const syncBlurGeom = () => {
+            if (!this._blurActor || !this._island)
+                return;
+            const inset = this._expanded ? 6 : 5;
+            const w = Math.max(1, Math.round(this._island.width) - inset * 2);
+            const h = Math.max(1, Math.round(this._island.height) - inset * 2);
+            this._blurActor.set_size(w, h);
+            this._blurActor.translation_y = this._island.translation_y + inset;
+            this._blurActor.opacity = this._island.opacity;
+        };
+        this._island.connect('notify::width', syncBlurGeom);
+        this._island.connect('notify::height', syncBlurGeom);
+        this._island.connect('notify::translation-y', syncBlurGeom);
+        this._island.connect('notify::opacity', syncBlurGeom);
+
         this._island.connect('notify::hover', () => {
-            this._applyTheme();
+            if (!this._expanded)
+                this._applyTheme();
         });
         this._island.connect('button-press-event', (_actor, event) => {
             if (!this._expanded) {
@@ -189,7 +226,9 @@ var DynamicIsland = class DynamicIsland {
         this._island.add_child(this._collapsedRow);
         this._island.add_child(this._expandedBody);
 
-        this._islandHoverZone.set_child(this._island);
+        this._islandStack.add_child(this._blurActor);
+        this._islandStack.add_child(this._island);
+        this._islandHoverZone.set_child(this._islandStack);
         this._chrome.add_child(this._thinBar);
         this._chrome.add_child(this._islandHoverZone);
         Main.layoutManager.addChrome(this._chrome, {
@@ -957,14 +996,55 @@ var DynamicIsland = class DynamicIsland {
             return { btn, preset };
         });
 
-        this._hexBadge = new St.Label({
-            style_class: 'theme-hex-badge',
+        this._hexEntry = new St.Entry({
+            style_class: 'theme-hex-entry',
             text: '#FFFFFF',
+            can_focus: true,
+            hint_text: '#RRGGBB',
             y_align: Clutter.ActorAlign.CENTER,
+        });
+        this._hexEntry.connect('button-press-event', () => {
+            this._grabHexFocus();
+            return Clutter.EVENT_PROPAGATE;
+        });
+        this._hexEntry.clutter_text.connect('text-changed', () => {
+            if (this._updatingThemeUI)
+                return;
+            const raw = this._hexEntry.text.trim();
+            if (!/^#?[0-9a-fA-F]{6}$/.test(raw))
+                return;
+            const hsl = hexToHsl(raw);
+            if (!hsl)
+                return;
+            this._editingHex = true;
+            try {
+                this._themeManager.updateTheme({ [this._activeColorSlot]: hsl });
+                this._syncThemeEditor();
+            } finally {
+                this._editingHex = false;
+            }
+        });
+        this._hexEntry.clutter_text.connect('activate', () => {
+            const hsl = hexToHsl(this._hexEntry.text);
+            if (hsl) {
+                this._themeManager.updateTheme({ [this._activeColorSlot]: hsl });
+            }
+            this._editingHex = false;
+            this._syncThemeEditor();
+            this._releaseHexFocus();
+        });
+        this._hexEntry.clutter_text.connect('key-press-event', (_actor, event) => {
+            if (event.get_key_symbol() === Clutter.KEY_Escape) {
+                this._editingHex = false;
+                this._syncThemeEditor();
+                this._releaseHexFocus();
+                return Clutter.EVENT_STOP;
+            }
+            return Clutter.EVENT_PROPAGATE;
         });
 
         swatchesRow.add_child(swatchesBox);
-        swatchesRow.add_child(this._hexBadge);
+        swatchesRow.add_child(this._hexEntry);
 
         // Row 3: Live Sliders (Opacity, Hue, Saturation, Lightness)
         const themeSlidersBox = new St.BoxLayout({
@@ -978,6 +1058,14 @@ var DynamicIsland = class DynamicIsland {
             const alpha = 0.10 + val * 0.85;
             this._alphaSlider.valLabel.text = `${Math.round(alpha * 100)}%`;
             this._themeManager.updateTheme({ transparency: alpha });
+        });
+
+        this._blurSlider = this._createLabeledSlider('Blur', (val) => {
+            if (this._updatingThemeUI)
+                return;
+            const sigma = Math.round(val * 60);
+            this._blurSlider.valLabel.text = `${sigma}px`;
+            this._themeManager.updateTheme({ blur: sigma });
         });
 
         this._hueSlider = this._createLabeledSlider('Hue', (val) => {
@@ -1019,6 +1107,7 @@ var DynamicIsland = class DynamicIsland {
         });
 
         themeSlidersBox.add_child(this._alphaSlider.row);
+        themeSlidersBox.add_child(this._blurSlider.row);
         themeSlidersBox.add_child(this._hueSlider.row);
         themeSlidersBox.add_child(this._satSlider.row);
         themeSlidersBox.add_child(this._lightSlider.row);
@@ -1140,8 +1229,34 @@ var DynamicIsland = class DynamicIsland {
         return { row, slider, valLabel };
     }
 
+    _grabHexFocus() {
+        if (!this._hexEntry || this._destroyed)
+            return;
+        if (!this._hexModalGrab) {
+            try {
+                this._hexModalGrab = Main.pushModal(this._hexEntry, {
+                    actionMode: Shell.ActionMode.POPUP,
+                });
+            } catch (_e) {
+                this._hexModalGrab = null;
+            }
+        }
+        global.stage.set_key_focus(this._hexEntry.clutter_text);
+    }
+
+    _releaseHexFocus() {
+        if (this._hexModalGrab) {
+            try {
+                Main.popModal(this._hexModalGrab);
+            } catch (_e) {}
+            this._hexModalGrab = null;
+        }
+    }
+
     _setViewMode(mode) {
         const nextMode = (mode === 'theme' || mode === 'calendar' || mode === 'power') ? mode : 'main';
+        if (nextMode !== 'theme')
+            this._releaseHexFocus();
         this._viewMode = nextMode;
         this._mainView.visible = nextMode === 'main';
         this._themeView.visible = nextMode === 'theme';
@@ -1193,7 +1308,8 @@ var DynamicIsland = class DynamicIsland {
         const c2Css = this._themeManager.getColorCss('color2', 1.0);
         this._slot1Btn.dot.style = `background-color: ${c1Css};`;
         this._slot2Btn.dot.style = `background-color: ${c2Css};`;
-        this._hexBadge.text = this._themeManager.getColorHex(this._activeColorSlot);
+        if (!this._editingHex && this._hexEntry)
+            this._hexEntry.text = this._themeManager.getColorHex(this._activeColorSlot);
     }
 
     _syncThemeEditor() {
@@ -1230,6 +1346,9 @@ var DynamicIsland = class DynamicIsland {
             this._alphaSlider.slider.value = (t.transparency - 0.10) / 0.85;
             this._alphaSlider.valLabel.text = `${Math.round(t.transparency * 100)}%`;
 
+            this._blurSlider.slider.value = t.blur / 60;
+            this._blurSlider.valLabel.text = `${t.blur}px`;
+
             this._hueSlider.slider.value = activeColor.h / 360;
             this._hueSlider.valLabel.text = `${activeColor.h}°`;
 
@@ -1264,9 +1383,17 @@ var DynamicIsland = class DynamicIsland {
     _applyTheme() {
         if (!this._island || !this._themeManager)
             return;
+        const t = this._themeManager.getTheme();
         this._island.set_style(
             this._themeManager.getIslandStyle(this._expanded, Boolean(this._island.hover))
         );
+        if (this._blurEffect && this._blurActor) {
+            if (this._blurEffect.sigma !== t.blur)
+                this._blurEffect.sigma = t.blur;
+            const showBlur = t.blur > 0;
+            if (this._blurActor.visible !== showBlur)
+                this._blurActor.visible = showBlur;
+        }
     }
 
     _createTogglePill(iconName, text, onClick) {
@@ -2255,6 +2382,12 @@ var DynamicIsland = class DynamicIsland {
 
             if (type === Clutter.EventType.BUTTON_PRESS) {
                 const [ex, ey] = event.get_coords();
+                if (this._hexModalGrab && this._hexEntry) {
+                    const [hx, hy] = this._hexEntry.get_transformed_position();
+                    const [hw, hh] = this._hexEntry.get_transformed_size();
+                    if (ex < hx || ex > hx + hw || ey < hy || ey > hy + hh)
+                        this._releaseHexFocus();
+                }
                 if (!this._isPointInsideIsland(ex, ey))
                     this.collapse();
             }
@@ -2331,6 +2464,7 @@ var DynamicIsland = class DynamicIsland {
 
     destroy() {
         this._destroyed = true;
+        this._releaseHexFocus();
         this._removeOutsideDismiss();
         this._cancelAutoHideTimer();
         if (this._fsCheckTimerId) {

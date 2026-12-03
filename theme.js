@@ -1,6 +1,6 @@
 'use strict';
 
-const { Gio, GLib } = imports.gi;
+const { Clutter, Gio, GLib, GObject } = imports.gi;
 const Signals = imports.signals;
 
 const CONFIG_DIR = GLib.build_filenamev([GLib.get_user_config_dir(), 'liquid-island-shell']);
@@ -18,6 +18,7 @@ var THEME_PRESETS = [
 
 var DEFAULT_THEME = {
     transparency: 0.44,
+    blur: 0,
     gradient: true,
     bounce: true,
     bounceMode: 'back',
@@ -34,6 +35,7 @@ function cloneTheme(t) {
     const bounceMode = t.bounceMode === 'bounce' ? 'bounce' : 'back';
     return {
         transparency: clamp(Number(t.transparency ?? DEFAULT_THEME.transparency), 0.10, 0.95),
+        blur: clamp(Math.round(Number(t.blur ?? DEFAULT_THEME.blur)), 0, 60),
         gradient: Boolean(t.gradient ?? DEFAULT_THEME.gradient),
         bounce: Boolean(t.bounce ?? DEFAULT_THEME.bounce),
         bounceMode,
@@ -79,6 +81,41 @@ function hslToHex(hsl) {
     const { r, g, b } = hslToRgb(hsl.h, hsl.s, hsl.l);
     const hex = (n) => n.toString(16).padStart(2, '0');
     return `#${hex(r)}${hex(g)}${hex(b)}`.toUpperCase();
+}
+
+function hexToHsl(hexStr) {
+    if (typeof hexStr !== 'string')
+        return null;
+    let clean = hexStr.trim().replace(/^#/, '');
+    if (/^[0-9a-fA-F]{3}$/.test(clean))
+        clean = clean.split('').map(c => c + c).join('');
+    if (!/^[0-9a-fA-F]{6}$/.test(clean))
+        return null;
+
+    const r = parseInt(clean.slice(0, 2), 16) / 255;
+    const g = parseInt(clean.slice(2, 4), 16) / 255;
+    const b = parseInt(clean.slice(4, 6), 16) / 255;
+
+    const max = Math.max(r, g, b);
+    const min = Math.min(r, g, b);
+    const d = max - min;
+    const l = (max + min) / 2;
+
+    let h = 0;
+    let s = 0;
+    if (d !== 0) {
+        s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+        if (max === r) h = ((g - b) / d) + (g < b ? 6 : 0);
+        else if (max === g) h = ((b - r) / d) + 2;
+        else h = ((r - g) / d) + 4;
+        h *= 60;
+    }
+
+    return {
+        h: Math.round(h) % 360,
+        s: Math.round(s * 100),
+        l: Math.round(l * 100),
+    };
 }
 
 function rgbaStr(hsl, alpha) {
@@ -253,3 +290,55 @@ var ThemeManager = class ThemeManager {
 };
 
 Signals.addSignalMethods(ThemeManager.prototype);
+
+const ROUNDED_CLIP_GLSL = `
+uniform sampler2D tex;
+uniform float width;
+uniform float height;
+uniform float radius;
+
+void main() {
+    vec2 uv = cogl_tex_coord_in[0].st;
+    vec4 c = texture2D(tex, uv);
+    vec2 pos = uv * vec2(width, height);
+    vec2 halfSize = vec2(width, height) * 0.5;
+    float r = min(radius, min(halfSize.x, halfSize.y));
+    vec2 d = abs(pos - halfSize) - (halfSize - vec2(r));
+    float dist = length(max(d, 0.0)) + min(max(d.x, d.y), 0.0) - r;
+    float alpha = 1.0 - smoothstep(-1.0, 0.5, dist);
+    cogl_color_out = c * alpha;
+}
+`;
+
+/**
+ * Clips an actor's offscreen texture (e.g. Shell.BlurEffect) to a smooth rounded rectangle.
+ */
+var RoundedClipEffect = GObject.registerClass({
+    GTypeName: 'LiquidIslandRoundedClipEffect',
+}, class RoundedClipEffect extends Clutter.ShaderEffect {
+    _init() {
+        super._init({ shader_type: Clutter.ShaderType.FRAGMENT_SHADER });
+        this.set_shader_source(ROUNDED_CLIP_GLSL);
+        this._w = 100;
+        this._h = 34;
+        this._r = 20;
+    }
+
+    setBounds(width, height, radius) {
+        const w = Math.max(1, width);
+        const h = Math.max(1, height);
+        const r = Math.max(0, radius);
+        if (this._w !== w) {
+            this._w = w;
+            this.set_uniform_value('width', parseFloat(w - 1e-6));
+        }
+        if (this._h !== h) {
+            this._h = h;
+            this.set_uniform_value('height', parseFloat(h - 1e-6));
+        }
+        if (this._r !== r) {
+            this._r = r;
+            this.set_uniform_value('radius', parseFloat(r - 1e-6));
+        }
+    }
+});

@@ -1,8 +1,10 @@
 'use strict';
 
-const { GLib, St } = imports.gi;
+const { Clutter, GLib, Shell, St } = imports.gi;
 const Cairo = imports.cairo;
 const Main = imports.ui.main;
+const Me = imports.misc.extensionUtils.getCurrentExtension();
+const { RoundedClipEffect } = Me.imports.theme;
 
 const BUMP_PAD = 14;
 const BUMP_HEIGHT = 11.5;
@@ -20,6 +22,7 @@ var LiquidGlassDock = class LiquidGlassDock {
         this._themeManager = themeManager;
         this._hooks = new Map();
         this._labels = new Map();
+        this._splashes = new Set();
         this._uiGroupSignalId = 0;
         this._themeSignalId = 0;
 
@@ -212,7 +215,12 @@ var LiquidGlassDock = class LiquidGlassDock {
     }
 
     _repaintAll() {
+        const sigma = this._themeManager ? this._themeManager.getTheme().blur : 0;
         for (const info of this._hooks.values()) {
+            if (info.blurEffect && info.blurActor) {
+                info.blurEffect.sigma = sigma;
+                info.blurActor.visible = sigma > 0;
+            }
             if (info.canvas)
                 info.canvas.queue_repaint();
         }
@@ -356,6 +364,21 @@ var LiquidGlassDock = class LiquidGlassDock {
         hoverBox.add_style_class_name('liquid-glass-dock-box');
         dash.add_style_class_name('liquid-glass-dock');
 
+        const blurActor = new St.Widget({
+            name: 'liquidGlassDockBlur',
+            reactive: false,
+        });
+        const blurEffect = new Shell.BlurEffect({
+            brightness: 1.0,
+            sigma: this._themeManager ? this._themeManager.getTheme().blur : 20,
+            mode: Shell.BlurMode.BACKGROUND,
+        });
+        const blurClip = new RoundedClipEffect();
+        blurActor.add_effect(blurEffect);
+        blurActor.add_effect(blurClip);
+        blurActor.visible = blurEffect.sigma > 0;
+        bg.add_child(blurActor);
+
         const canvas = new St.DrawingArea({
             name: 'liquidGlassDockCanvas',
             reactive: false,
@@ -366,6 +389,9 @@ var LiquidGlassDock = class LiquidGlassDock {
             dash,
             bg,
             hoverBox,
+            blurActor,
+            blurEffect,
+            blurClip,
             canvas,
             hoverX: 0,
             bumpFactor: 0.0,
@@ -375,6 +401,7 @@ var LiquidGlassDock = class LiquidGlassDock {
             sizeHId: 0,
             styleId: 0,
             destroyId: 0,
+            clickCaptureId: 0,
             applyingStyle: false,
             destroyed: false,
         };
@@ -382,6 +409,9 @@ var LiquidGlassDock = class LiquidGlassDock {
         const syncCanvasSize = () => {
             const w = Math.max(0, Math.round(bg.width));
             const h = Math.max(0, Math.round(bg.height));
+            blurActor.set_position(0, 0);
+            blurActor.set_size(w, h);
+            blurClip.setBounds(w, h, Math.min(20, Math.max(0, h / 2 - 0.5)));
             canvas.set_position(0, -BUMP_PAD);
             canvas.set_size(w, h + BUMP_PAD);
             canvas.queue_repaint();
@@ -413,6 +443,22 @@ var LiquidGlassDock = class LiquidGlassDock {
             this._ensureAnimTimer(info);
         });
 
+        info.clickCaptureId = global.stage.connect('captured-event', (_stage, event) => {
+            if (info.destroyed || !dash.visible)
+                return Clutter.EVENT_PROPAGATE;
+            if (event.type() === Clutter.EventType.BUTTON_PRESS && event.get_button() === 1) {
+                const src = event.get_source();
+                if (src && dash.contains(src)) {
+                    const iconActor = this._findDockIconActor(src, dash);
+                    if (iconActor) {
+                        this._bounceDockIcon(iconActor);
+                        this._spawnWaterSplash(iconActor);
+                    }
+                }
+            }
+            return Clutter.EVENT_PROPAGATE;
+        });
+
         info.destroyId = container.connect('destroy', () => {
             this._unhookDock(container);
         });
@@ -437,6 +483,7 @@ var LiquidGlassDock = class LiquidGlassDock {
         }
 
         try { info.hoverBox.disconnect(info.hoverId); } catch (_e) {}
+        try { global.stage.disconnect(info.clickCaptureId); } catch (_e) {}
         try { info.bg.disconnect(info.sizeWId); } catch (_e) {}
         try { info.bg.disconnect(info.sizeHId); } catch (_e) {}
         try { info.bg.disconnect(info.styleId); } catch (_e) {}
@@ -444,6 +491,8 @@ var LiquidGlassDock = class LiquidGlassDock {
 
         try {
             info.applyingStyle = true;
+            if (info.blurActor)
+                info.blurActor.destroy();
             if (info.canvas)
                 info.canvas.destroy();
             info.bg.set_style(null);
@@ -454,7 +503,189 @@ var LiquidGlassDock = class LiquidGlassDock {
         this._hooks.delete(container);
     }
 
+    _findDockIconActor(source, dash) {
+        let cur = source;
+        while (cur && cur !== dash) {
+            if (cur.icon && cur.icon._iconBin instanceof Clutter.Actor)
+                return cur.icon._iconBin;
+            if (cur._iconBin instanceof Clutter.Actor)
+                return cur._iconBin;
+            if (cur instanceof St.Button)
+                return (cur.icon instanceof Clutter.Actor) ? cur.icon : cur;
+            cur = cur.get_parent();
+        }
+        return null;
+    }
+
+    _bounceDockIcon(actor) {
+        if (!actor || typeof actor.ease !== 'function')
+            return;
+        actor.remove_all_transitions();
+        actor.set_pivot_point(0.5, 0.75);
+        actor.translation_y = 0;
+        actor.scale_x = 1.0;
+        actor.scale_y = 1.0;
+
+        actor.ease({
+            translation_y: -10,
+            scale_x: 1.20,
+            scale_y: 1.20,
+            duration: 90,
+            mode: Clutter.AnimationMode.EASE_OUT_QUAD,
+            onComplete: () => {
+                if (!actor.get_parent())
+                    return;
+                actor.ease({
+                    translation_y: 0,
+                    scale_x: 1.0,
+                    scale_y: 1.0,
+                    duration: 380,
+                    mode: Clutter.AnimationMode.EASE_OUT_BOUNCE,
+                });
+            },
+        });
+    }
+
+    _spawnWaterSplash(iconActor) {
+        if (!iconActor || !iconActor.get_stage())
+            return;
+
+        const [ix, iy] = iconActor.get_transformed_position();
+        const [iw, ih] = iconActor.get_transformed_size();
+        if (iw <= 0 || ih <= 0)
+            return;
+
+        const W = 120;
+        const H = 82;
+        const originX = W * 0.5;
+        const originY = H - 12;
+
+        const cx = ix + iw * 0.5;
+        const topY = iy + Math.min(8, ih * 0.14);
+
+        const colors = this._themeManager
+            ? this._themeManager.getDockCairoColors(true)
+            : { start: [0.55, 0.80, 1.0, 0.8], end: [0.25, 0.55, 0.95, 0.85] };
+
+        // Blend theme accent with crisp icy-water white-blue
+        const tr = colors.start[0] * 0.45 + 0.55;
+        const tg = colors.start[1] * 0.45 + 0.55;
+        const tb = colors.start[2] * 0.40 + 0.60;
+
+        // 7 water droplets fanning upward with slight organic variation
+        const baseAngles = [-1.95, -1.78, -1.66, -1.57, -1.48, -1.36, -1.19];
+        const drops = baseAngles.map((ang, idx) => {
+            const angle = ang + (Math.random() - 0.5) * 0.14;
+            const speed = (idx === 3 ? 255 : 185 + Math.random() * 65);
+            return {
+                x: originX + (idx - 3) * 3.5,
+                y: originY,
+                vx: Math.cos(angle) * speed,
+                vy: Math.sin(angle) * speed,
+                r: 2.1 + (idx === 2 || idx === 4 ? 1.4 : Math.random() * 1.4),
+            };
+        });
+
+        const area = new St.DrawingArea({
+            name: 'liquidDockSplash',
+            reactive: false,
+            x: Math.round(cx - originX),
+            y: Math.round(topY - originY),
+            width: W,
+            height: H,
+        });
+
+        const startUs = GLib.get_monotonic_time();
+        const durationMs = 430;
+        const splash = { area, timerId: 0 };
+        this._splashes.add(splash);
+
+        area.connect('repaint', () => {
+            const cr = area.get_context();
+            const elapsedSec = Math.max(0, (GLib.get_monotonic_time() - startUs) / 1000000);
+            const t = Math.min(1, (elapsedSec * 1000) / durationMs);
+            const gravity = 620;
+
+            // Subtle expanding water ripple at splash base
+            if (t < 0.65) {
+                const rt = t / 0.65;
+                const rx = 5 + rt * 22;
+                const ry = 1.6 + rt * 4.5;
+                const ra = (1 - rt) * 0.55;
+                cr.save();
+                cr.translate(originX, originY);
+                cr.scale(1, ry / rx);
+                cr.arc(0, 0, rx, 0, Math.PI * 2);
+                cr.setSourceRGBA(1, 1, 1, ra);
+                cr.setLineWidth(1.4);
+                cr.stroke();
+                cr.restore();
+            }
+
+            // Droplets
+            const alpha = t < 0.6 ? 0.92 : Math.max(0, 0.92 * (1 - (t - 0.6) / 0.4));
+            for (const d of drops) {
+                const px = d.x + d.vx * elapsedSec;
+                const py = d.y + d.vy * elapsedSec + 0.5 * gravity * elapsedSec * elapsedSec;
+                const curVy = d.vy + gravity * elapsedSec;
+                const radius = Math.max(0.7, d.r * (1 - t * 0.45));
+
+                if (px < -10 || px > W + 10 || py < -10 || py > H + 10)
+                    continue;
+
+                const ang = Math.atan2(curVy, d.vx);
+                const stretch = 1.0 + Math.min(0.65, Math.hypot(d.vx, curVy) / 360);
+
+                cr.save();
+                cr.translate(px, py);
+                cr.rotate(ang);
+                cr.scale(stretch, 1.0);
+                cr.arc(0, 0, radius, 0, Math.PI * 2);
+                cr.setSourceRGBA(tr, tg, tb, alpha * 0.85);
+                cr.fillPreserve();
+                cr.setSourceRGBA(1, 1, 1, alpha * 0.72);
+                cr.setLineWidth(0.8);
+                cr.stroke();
+
+                // Specular highlight dot
+                cr.arc(-radius * 0.25, -radius * 0.25, radius * 0.36, 0, Math.PI * 2);
+                cr.setSourceRGBA(1, 1, 1, alpha * 0.9);
+                cr.fill();
+                cr.restore();
+            }
+
+            cr.$dispose();
+        });
+
+        Main.uiGroup.add_child(area);
+        area.queue_repaint();
+
+        splash.timerId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, FRAME_MS, () => {
+            const elapsedMs = (GLib.get_monotonic_time() - startUs) / 1000;
+            if (elapsedMs >= durationMs || !area.get_parent()) {
+                splash.timerId = 0;
+                this._splashes.delete(splash);
+                if (area.get_parent())
+                    area.destroy();
+                return GLib.SOURCE_REMOVE;
+            }
+            area.queue_repaint();
+            return GLib.SOURCE_CONTINUE;
+        });
+    }
+
     destroy() {
+        for (const splash of Array.from(this._splashes)) {
+            if (splash.timerId) {
+                GLib.source_remove(splash.timerId);
+                splash.timerId = 0;
+            }
+            try {
+                if (splash.area && splash.area.get_parent())
+                    splash.area.destroy();
+            } catch (_e) {}
+        }
+        this._splashes.clear();
         if (this._themeManager && this._themeSignalId) {
             this._themeManager.disconnect(this._themeSignalId);
             this._themeSignalId = 0;
