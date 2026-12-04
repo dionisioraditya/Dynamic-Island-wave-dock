@@ -1,11 +1,19 @@
 'use strict';
 
-const { Clutter, Gio, GLib, Gtk, Meta, Pango, St, Shell } = imports.gi;
+const { Clutter, Cogl, GdkPixbuf, Gio, GLib, Gtk, Meta, Pango, St, Shell } = imports.gi;
 const Main = imports.ui.main;
 const Slider = imports.ui.slider;
 const SystemActions = imports.misc.systemActions;
 const Me = imports.misc.extensionUtils.getCurrentExtension();
-const { THEME_PRESETS, hslToRgb, hexToHsl } = Me.imports.theme;
+const {
+    ASPECT_RATIOS,
+    DECOR_POSITIONS,
+    THEME_PRESETS,
+    getDecorationDimensions,
+    hslToRgb,
+    hexToHsl,
+    renderDecorationCrop,
+} = Me.imports.theme;
 
 const COLLAPSED_MAX_WIDTH = 400;
 const EXPANDED_WIDTH = 420;
@@ -25,9 +33,17 @@ var DynamicIsland = class DynamicIsland {
         this._expanded = false;
         this._animating = false;
         this._viewMode = 'main'; // 'main' | 'theme' | 'calendar'
+        this._themeEditorTab = 'theme'; // 'theme' | 'decor'
         this._calMonthDate = new Date();
         this._calSelectedDate = new Date();
         this._activeColorSlot = 'color1';
+        this._activeDecorId = null;
+        this._decorActors = new Map();
+        this._decorPixbufCache = new Map();
+        this._decorCropDebounceId = 0;
+        this._pickingDecorationFile = false;
+        this._cropDrag = null;
+        this._cropStageCaptureId = 0;
         this._updatingThemeUI = false;
         this._editingHex = false;
         this._hexModalGrab = null;
@@ -191,6 +207,8 @@ var DynamicIsland = class DynamicIsland {
         this._island.connect('notify::height', syncBlurGeom);
         this._island.connect('notify::translation-y', syncBlurGeom);
         this._island.connect('notify::opacity', syncBlurGeom);
+        this._island.connect('notify::allocation', () => this._syncDecorPositions());
+        this._island.connect('notify::translation-y', () => this._syncDecorPositions());
 
         this._island.connect('notify::hover', () => {
             if (!this._expanded)
@@ -236,6 +254,19 @@ var DynamicIsland = class DynamicIsland {
         this._chrome.add_child(this._thinBar);
         this._chrome.add_child(this._islandHoverZone);
         Main.layoutManager.addChrome(this._chrome, {
+            affectsStruts: false,
+            trackFullscreen: false,
+        });
+
+        this._decorLayer = new St.Widget({
+            name: 'liquidIslandDecorLayer',
+            layout_manager: new Clutter.FixedLayout(),
+            reactive: false,
+            clip_to_allocation: false,
+            visible: false,
+            opacity: 0,
+        });
+        Main.layoutManager.addChrome(this._decorLayer, {
             affectsStruts: false,
             trackFullscreen: false,
         });
@@ -923,7 +954,58 @@ var DynamicIsland = class DynamicIsland {
             visible: false,
         });
 
-        // Row 1: Gradient slide switch + Top/Bottom slot selector + Reset
+        // Top sub-tabs inside Editor: [Theme] [Decorations] + Reset
+        const editorTabRow = new St.BoxLayout({
+            style_class: 'theme-mode-row',
+            vertical: false,
+            y_align: Clutter.ActorAlign.CENTER,
+        });
+
+        this._themeTabBtn = new St.Button({
+            style_class: 'theme-slot-btn',
+            label: 'Theme',
+            can_focus: true,
+            y_align: Clutter.ActorAlign.CENTER,
+        });
+        this._themeTabBtn.connect('clicked', () => {
+            this._setThemeEditorTab('theme');
+        });
+
+        this._decorTabBtn = new St.Button({
+            style_class: 'theme-slot-btn',
+            label: 'Decorations',
+            can_focus: true,
+            y_align: Clutter.ActorAlign.CENTER,
+        });
+        this._decorTabBtn.connect('clicked', () => {
+            this._setThemeEditorTab('decor');
+        });
+
+        const tabSpacer = new St.Widget({ x_expand: true });
+
+        const resetBtn = new St.Button({
+            style_class: 'theme-reset-btn',
+            label: 'Reset',
+            can_focus: true,
+            y_align: Clutter.ActorAlign.CENTER,
+        });
+        resetBtn.connect('clicked', () => {
+            this._themeManager.reset();
+            this._syncThemeEditor();
+        });
+        this._themeResetBtn = resetBtn;
+
+        editorTabRow.add_child(this._themeTabBtn);
+        editorTabRow.add_child(this._decorTabBtn);
+        editorTabRow.add_child(tabSpacer);
+        editorTabRow.add_child(resetBtn);
+
+        this._themeTabBody = new St.BoxLayout({
+            style_class: 'island-subview',
+            vertical: true,
+        });
+
+        // Row 1: Gradient slide switch + Top/Bottom/Font slot selector
         const modeRow = new St.BoxLayout({
             style_class: 'theme-mode-row',
             vertical: false,
@@ -957,24 +1039,9 @@ var DynamicIsland = class DynamicIsland {
         this._slotBox.add_child(this._slot2Btn.btn);
         this._slotBox.add_child(this._fontSlotBtn.btn);
 
-        const modeSpacer = new St.Widget({ x_expand: true });
-
-        const resetBtn = new St.Button({
-            style_class: 'theme-reset-btn',
-            label: 'Reset',
-            can_focus: true,
-            y_align: Clutter.ActorAlign.CENTER,
-        });
-        resetBtn.connect('clicked', () => {
-            this._themeManager.reset();
-            this._syncThemeEditor();
-        });
-
         modeRow.add_child(gradLabel);
         modeRow.add_child(this._gradientSwitch.btn);
         modeRow.add_child(this._slotBox);
-        modeRow.add_child(modeSpacer);
-        modeRow.add_child(resetBtn);
 
         // Row 2: Animation Bounce switch + Spring/Bounce style selector
         const animRow = new St.BoxLayout({
@@ -1179,10 +1246,258 @@ var DynamicIsland = class DynamicIsland {
         themeSlidersBox.add_child(this._lightSlider.row);
         themeSlidersBox.add_child(this._speedSlider.row);
 
-        this._themeView.add_child(modeRow);
-        this._themeView.add_child(animRow);
-        this._themeView.add_child(swatchesRow);
-        this._themeView.add_child(themeSlidersBox);
+        this._themeTabBody.add_child(modeRow);
+        this._themeTabBody.add_child(animRow);
+        this._themeTabBody.add_child(swatchesRow);
+        this._themeTabBody.add_child(themeSlidersBox);
+
+        this._buildDecorTabBody();
+
+        this._themeView.add_child(editorTabRow);
+        this._themeView.add_child(this._themeTabBody);
+        this._themeView.add_child(this._decorTabBody);
+    }
+
+    _buildDecorTabBody() {
+        this._decorTabBody = new St.BoxLayout({
+            style_class: 'island-subview',
+            vertical: true,
+            visible: false,
+        });
+
+        // Row 1: Decoration list chips + [+ Add] + [Delete]
+        const listRow = new St.BoxLayout({
+            style_class: 'theme-mode-row',
+            vertical: false,
+            y_align: Clutter.ActorAlign.CENTER,
+        });
+
+        this._decorChipsBox = new St.BoxLayout({
+            style_class: 'theme-slot-box',
+            vertical: false,
+            x_expand: true,
+            y_align: Clutter.ActorAlign.CENTER,
+        });
+
+        this._addDecorBtn = new St.Button({
+            style_class: 'theme-reset-btn',
+            can_focus: true,
+            y_align: Clutter.ActorAlign.CENTER,
+        });
+        const addBox = new St.BoxLayout({ vertical: false, y_align: Clutter.ActorAlign.CENTER, style: 'spacing: 4px;' });
+        addBox.add_child(new St.Icon({ icon_name: 'list-add-symbolic', icon_size: 13 }));
+        addBox.add_child(new St.Label({ text: 'Add Picture', y_align: Clutter.ActorAlign.CENTER }));
+        this._addDecorBtn.set_child(addBox);
+        this._addDecorBtn.connect('clicked', () => this._pickDecorationPicture());
+
+        this._delDecorBtn = new St.Button({
+            style_class: 'decor-del-btn',
+            can_focus: true,
+            visible: false,
+            y_align: Clutter.ActorAlign.CENTER,
+            child: new St.Icon({ icon_name: 'user-trash-symbolic', icon_size: 14 }),
+        });
+        this._delDecorBtn.connect('clicked', () => this._deleteActiveDecoration());
+
+        listRow.add_child(this._decorChipsBox);
+        listRow.add_child(this._delDecorBtn);
+        listRow.add_child(this._addDecorBtn);
+
+        this._decorEmptyLabel = new St.Label({
+            style_class: 'decor-empty-label',
+            text: 'No picture decorations yet. Click "Add Picture" to add one.',
+            x_align: Clutter.ActorAlign.CENTER,
+        });
+        this._decorEmptyLabel.clutter_text.line_wrap = true;
+
+        this._decorEditorBox = new St.BoxLayout({
+            style_class: 'island-subview',
+            vertical: true,
+            visible: false,
+        });
+
+        // Crop Tray + Interactive Drag Viewport
+        const cropTray = new St.Bin({
+            style_class: 'decor-crop-tray',
+            x_align: Clutter.ActorAlign.CENTER,
+            y_align: Clutter.ActorAlign.CENTER,
+        });
+        const cropStack = new St.BoxLayout({
+            vertical: true,
+            x_align: Clutter.ActorAlign.CENTER,
+            style: 'spacing: 4px;',
+        });
+        this._cropFrame = new St.Widget({
+            style_class: 'decor-crop-frame',
+            layout_manager: new Clutter.FixedLayout(),
+            clip_to_allocation: true,
+            reactive: true,
+            x_align: Clutter.ActorAlign.CENTER,
+        });
+        this._cropImgActor = new St.Widget({
+            reactive: false,
+        });
+        this._cropImgContent = new Clutter.Image();
+        this._cropImgActor.set_content(this._cropImgContent);
+        this._cropFrame.add_child(this._cropImgActor);
+
+        this._cropHintLabel = new St.Label({
+            style_class: 'decor-crop-hint',
+            text: 'Drag image inside frame to crop',
+            x_align: Clutter.ActorAlign.CENTER,
+        });
+        cropStack.add_child(this._cropFrame);
+        cropStack.add_child(this._cropHintLabel);
+        cropTray.set_child(cropStack);
+
+        this._cropFrame.connect('button-press-event', (_actor, event) => {
+            if (event.get_button() !== 1)
+                return Clutter.EVENT_PROPAGATE;
+            const dec = this._getActiveDecoration();
+            if (!dec)
+                return Clutter.EVENT_PROPAGATE;
+            const [sx, sy] = event.get_coords();
+            this._cropDrag = {
+                startX: sx,
+                startY: sy,
+                startPanX: dec.panX,
+                startPanY: dec.panY,
+            };
+            this._installCropStageDrag();
+            return Clutter.EVENT_STOP;
+        });
+
+        // Aspect Ratio Presets Row
+        const ratioRow = new St.BoxLayout({
+            style_class: 'theme-mode-row',
+            vertical: false,
+            y_align: Clutter.ActorAlign.CENTER,
+        });
+        ratioRow.add_child(new St.Label({
+            style_class: 'theme-slider-name',
+            text: 'Ratio',
+            y_align: Clutter.ActorAlign.CENTER,
+        }));
+        const ratioBtnsBox = new St.BoxLayout({
+            style_class: 'theme-slot-box',
+            vertical: false,
+            x_expand: true,
+        });
+        this._ratioBtns = {};
+        ASPECT_RATIOS.forEach((r) => {
+            const btn = new St.Button({
+                style_class: 'theme-slot-btn',
+                label: r,
+                can_focus: true,
+            });
+            btn.connect('clicked', () => {
+                this._updateActiveDecoration({ ratio: r }, true);
+            });
+            ratioBtnsBox.add_child(btn);
+            this._ratioBtns[r] = btn;
+        });
+        ratioRow.add_child(ratioBtnsBox);
+
+        // Position Presets Row (Left / Right / Bottom)
+        const posRow = new St.BoxLayout({
+            style_class: 'theme-mode-row',
+            vertical: false,
+            y_align: Clutter.ActorAlign.CENTER,
+        });
+        posRow.add_child(new St.Label({
+            style_class: 'theme-slider-name',
+            text: 'Position',
+            y_align: Clutter.ActorAlign.CENTER,
+        }));
+        const posBtnsBox = new St.BoxLayout({
+            style_class: 'theme-slot-box',
+            vertical: false,
+            x_expand: true,
+        });
+        this._posBtns = {};
+        const posLabels = { left: 'Left', right: 'Right', bottom: 'Bottom' };
+        DECOR_POSITIONS.forEach((pos) => {
+            const btn = new St.Button({
+                style_class: 'theme-slot-btn',
+                label: posLabels[pos],
+                can_focus: true,
+            });
+            btn.connect('clicked', () => {
+                this._updateActiveDecoration({ position: pos }, false);
+            });
+            posBtnsBox.add_child(btn);
+            this._posBtns[pos] = btn;
+        });
+        posRow.add_child(posBtnsBox);
+
+        // Decoration Sliders (Zoom, Size, Radius, Opacity, Offset)
+        const decorSlidersBox = new St.BoxLayout({
+            style_class: 'island-sliders-box',
+            vertical: true,
+        });
+
+        this._decorZoomSlider = this._createLabeledSlider('Zoom', (val) => {
+            if (this._updatingThemeUI)
+                return;
+            const zoom = Number((1.0 + val * 2.0).toFixed(2));
+            this._decorZoomSlider.valLabel.text = `${zoom.toFixed(1)}x`;
+            this._updateActiveDecoration({ zoom }, false, true);
+        });
+        this._decorSizeSlider = this._createLabeledSlider('Size', (val) => {
+            if (this._updatingThemeUI)
+                return;
+            const size = Math.round(48 + val * 452);
+            this._decorSizeSlider.valLabel.text = `${size}px`;
+            this._updateActiveDecoration({ size }, false, true);
+        });
+        this._decorRadiusSlider = this._createLabeledSlider('Radius', (val) => {
+            if (this._updatingThemeUI)
+                return;
+            const radius = Math.round(val * 90);
+            this._decorRadiusSlider.valLabel.text = `${radius}px`;
+            this._updateActiveDecoration({ radius }, false, false);
+        });
+        this._decorOpacitySlider = this._createLabeledSlider('Opacity', (val) => {
+            if (this._updatingThemeUI)
+                return;
+            const opacity = Number((0.20 + val * 0.80).toFixed(2));
+            this._decorOpacitySlider.valLabel.text = `${Math.round(opacity * 100)}%`;
+            this._updateActiveDecoration({ opacity }, false, false);
+        });
+        this._decorOffsetXSlider = this._createLabeledSlider('Offset X', (val) => {
+            if (this._updatingThemeUI)
+                return;
+            let offsetX = Math.round(-240 + val * 480);
+            if (Math.abs(offsetX) <= 6)
+                offsetX = 0;
+            this._decorOffsetXSlider.valLabel.text = `${offsetX > 0 ? '+' : ''}${offsetX}`;
+            this._updateActiveDecoration({ offsetX }, false, false);
+        });
+        this._decorOffsetYSlider = this._createLabeledSlider('Offset Y', (val) => {
+            if (this._updatingThemeUI)
+                return;
+            let offsetY = Math.round(-240 + val * 480);
+            if (Math.abs(offsetY) <= 6)
+                offsetY = 0;
+            this._decorOffsetYSlider.valLabel.text = `${offsetY > 0 ? '+' : ''}${offsetY}`;
+            this._updateActiveDecoration({ offsetY }, false, false);
+        });
+
+        decorSlidersBox.add_child(this._decorZoomSlider.row);
+        decorSlidersBox.add_child(this._decorSizeSlider.row);
+        decorSlidersBox.add_child(this._decorRadiusSlider.row);
+        decorSlidersBox.add_child(this._decorOpacitySlider.row);
+        decorSlidersBox.add_child(this._decorOffsetXSlider.row);
+        decorSlidersBox.add_child(this._decorOffsetYSlider.row);
+
+        this._decorEditorBox.add_child(cropTray);
+        this._decorEditorBox.add_child(ratioRow);
+        this._decorEditorBox.add_child(posRow);
+        this._decorEditorBox.add_child(decorSlidersBox);
+
+        this._decorTabBody.add_child(listRow);
+        this._decorTabBody.add_child(this._decorEmptyLabel);
+        this._decorTabBody.add_child(this._decorEditorBox);
     }
 
     _createSlideSwitch(initialState, onToggle) {
@@ -1447,9 +1762,536 @@ var DynamicIsland = class DynamicIsland {
             });
 
             this._updateColorBadges();
+            this._syncDecorEditor();
         } finally {
             this._updatingThemeUI = false;
         }
+    }
+
+    _setThemeEditorTab(tab) {
+        const nextTab = tab === 'decor' ? 'decor' : 'theme';
+        this._themeEditorTab = nextTab;
+        if (nextTab === 'theme') {
+            this._themeTabBtn.add_style_class_name('active');
+            this._decorTabBtn.remove_style_class_name('active');
+            this._themeTabBody.visible = true;
+            this._decorTabBody.visible = false;
+            this._themeResetBtn.visible = true;
+        } else {
+            this._decorTabBtn.add_style_class_name('active');
+            this._themeTabBtn.remove_style_class_name('active');
+            this._themeTabBody.visible = false;
+            this._decorTabBody.visible = true;
+            this._themeResetBtn.visible = false;
+            this._syncDecorEditor();
+        }
+        if (this._expanded && this._viewMode === 'theme') {
+            const [, targetH] = this._island.get_preferred_height(EXPANDED_WIDTH);
+            const { duration, mode: animMode } = this._getAnimSpec();
+            this._island.remove_all_transitions();
+            this._island.ease({
+                width: EXPANDED_WIDTH,
+                height: targetH,
+                duration,
+                mode: animMode,
+                onComplete: () => {
+                    if (this._expanded && !this._destroyed)
+                        this._island.set_height(-1);
+                },
+            });
+        }
+    }
+
+    _getActiveDecoration() {
+        if (!this._themeManager)
+            return null;
+        const decors = this._themeManager.getTheme().decorations || [];
+        if (decors.length === 0)
+            return null;
+        let found = decors.find(d => d.id === this._activeDecorId);
+        if (!found) {
+            found = decors[0];
+            this._activeDecorId = found.id;
+        }
+        return found;
+    }
+
+    _syncDecorEditor() {
+        if (!this._themeManager || !this._decorTabBody)
+            return;
+        const wasUpdating = this._updatingThemeUI;
+        this._updatingThemeUI = true;
+        try {
+            if (this._themeEditorTab === 'decor') {
+                this._decorTabBtn.add_style_class_name('active');
+                this._themeTabBtn.remove_style_class_name('active');
+            } else {
+                this._themeTabBtn.add_style_class_name('active');
+                this._decorTabBtn.remove_style_class_name('active');
+            }
+
+            const decors = this._themeManager.getTheme().decorations || [];
+            this._decorChipsBox.destroy_all_children();
+
+            if (decors.length === 0) {
+                this._activeDecorId = null;
+                this._delDecorBtn.visible = false;
+                this._decorEmptyLabel.visible = true;
+                this._decorEditorBox.visible = false;
+                return;
+            }
+
+            const active = this._getActiveDecoration();
+            this._delDecorBtn.visible = true;
+            this._decorEmptyLabel.visible = false;
+            this._decorEditorBox.visible = true;
+
+            decors.forEach((d, idx) => {
+                const btn = new St.Button({
+                    style_class: 'theme-slot-btn',
+                    label: `#${idx + 1}`,
+                    can_focus: true,
+                });
+                if (active && d.id === active.id)
+                    btn.add_style_class_name('active');
+                btn.connect('clicked', () => {
+                    this._activeDecorId = d.id;
+                    this._syncDecorEditor();
+                });
+                this._decorChipsBox.add_child(btn);
+            });
+
+            ASPECT_RATIOS.forEach((r) => {
+                if (active.ratio === r)
+                    this._ratioBtns[r].add_style_class_name('active');
+                else
+                    this._ratioBtns[r].remove_style_class_name('active');
+            });
+
+            DECOR_POSITIONS.forEach((pos) => {
+                if (active.position === pos)
+                    this._posBtns[pos].add_style_class_name('active');
+                else
+                    this._posBtns[pos].remove_style_class_name('active');
+            });
+
+            this._decorZoomSlider.slider.value = (active.zoom - 1.0) / 2.0;
+            this._decorZoomSlider.valLabel.text = `${active.zoom.toFixed(1)}x`;
+
+            this._decorSizeSlider.slider.value = (active.size - 48) / 452;
+            this._decorSizeSlider.valLabel.text = `${active.size}px`;
+
+            this._decorRadiusSlider.slider.value = active.radius / 90;
+            this._decorRadiusSlider.valLabel.text = `${active.radius}px`;
+
+            this._decorOpacitySlider.slider.value = (active.opacity - 0.20) / 0.80;
+            this._decorOpacitySlider.valLabel.text = `${Math.round(active.opacity * 100)}%`;
+
+            this._decorOffsetXSlider.slider.value = (active.offsetX + 240) / 480;
+            this._decorOffsetXSlider.valLabel.text = `${active.offsetX > 0 ? '+' : ''}${active.offsetX}`;
+
+            this._decorOffsetYSlider.slider.value = (active.offsetY + 240) / 480;
+            this._decorOffsetYSlider.valLabel.text = `${active.offsetY > 0 ? '+' : ''}${active.offsetY}`;
+
+            this._updateCropPreview(active);
+        } finally {
+            this._updatingThemeUI = wasUpdating;
+        }
+    }
+
+    _loadSourcePixbuf(sourcePath) {
+        if (!sourcePath || !GLib.file_test(sourcePath, GLib.FileTest.IS_REGULAR))
+            return null;
+        if (this._decorPixbufCache.has(sourcePath))
+            return this._decorPixbufCache.get(sourcePath);
+        try {
+            let pix = GdkPixbuf.Pixbuf.new_from_file(sourcePath);
+            pix = pix.apply_embedded_orientation() || pix;
+            this._decorPixbufCache.set(sourcePath, pix);
+            return pix;
+        } catch (_e) {
+            return null;
+        }
+    }
+
+    _getCropFrameSize(ratioKey) {
+        if (ratioKey === '4:3')
+            return [120, 90];
+        if (ratioKey === '16:9')
+            return [148, 83];
+        if (ratioKey === '9:16')
+            return [54, 96];
+        return [92, 92];
+    }
+
+    _updateCropPreview(dec) {
+        if (!dec || !this._cropFrame || !this._cropImgActor || !this._cropImgContent)
+            return;
+        const [fw, fh] = this._getCropFrameSize(dec.ratio);
+        this._cropFrame.set_size(fw, fh);
+
+        const pix = this._loadSourcePixbuf(dec.sourcePath);
+        if (!pix) {
+            this._cropImgActor.visible = false;
+            return;
+        }
+
+        const pw = pix.get_width();
+        const ph = pix.get_height();
+        if (pw <= 0 || ph <= 0)
+            return;
+
+        if (this._cropLastSource !== dec.sourcePath) {
+            try {
+                // Downscale preview texture to max 512px for crisp 60fps UI dragging
+                const maxDim = Math.max(pw, ph);
+                let prevPix = pix;
+                if (maxDim > 512) {
+                    const s = 512 / maxDim;
+                    prevPix = pix.scale_simple(
+                        Math.max(1, Math.round(pw * s)),
+                        Math.max(1, Math.round(ph * s)),
+                        GdkPixbuf.InterpType.BILINEAR
+                    );
+                }
+                this._cropImgContent.set_bytes(
+                    prevPix.read_pixel_bytes(),
+                    prevPix.get_has_alpha() ? Cogl.PixelFormat.RGBA_8888 : Cogl.PixelFormat.RGB_888,
+                    prevPix.get_width(),
+                    prevPix.get_height(),
+                    prevPix.get_rowstride()
+                );
+                this._cropLastSource = dec.sourcePath;
+            } catch (_e) {}
+        }
+
+        const frameRatio = fw / fh;
+        const imgRatio = pw / ph;
+        let coverW, coverH;
+        if (imgRatio > frameRatio) {
+            coverH = fh;
+            coverW = fh * imgRatio;
+        } else {
+            coverW = fw;
+            coverH = fw / imgRatio;
+        }
+        const dispW = coverW * dec.zoom;
+        const dispH = coverH * dec.zoom;
+        const posX = (fw - dispW) * (0.5 + dec.panX * 0.5);
+        const posY = (fh - dispH) * (0.5 + dec.panY * 0.5);
+
+        this._cropImgActor.visible = true;
+        this._cropImgActor.set_size(Math.round(dispW), Math.round(dispH));
+        this._cropImgActor.set_position(Math.round(posX), Math.round(posY));
+        this._cropDragGeom = { fw, fh, dispW, dispH };
+    }
+
+    _installCropStageDrag() {
+        this._removeCropStageDrag();
+        this._cropStageCaptureId = global.stage.connect('captured-event', (_stage, event) => {
+            if (!this._cropDrag || this._destroyed)
+                return Clutter.EVENT_PROPAGATE;
+            const type = event.type();
+            if (type === Clutter.EventType.MOTION) {
+                const dec = this._getActiveDecoration();
+                const g = this._cropDragGeom;
+                if (dec && g) {
+                    const [mx, my] = event.get_coords();
+                    const dx = mx - this._cropDrag.startX;
+                    const dy = my - this._cropDrag.startY;
+                    const rangeX = Math.max(0, g.dispW - g.fw);
+                    const rangeY = Math.max(0, g.dispH - g.fh);
+                    const nextPanX = rangeX > 0.5
+                        ? Math.max(-1, Math.min(1, this._cropDrag.startPanX + (dx * 2) / rangeX))
+                        : 0;
+                    const nextPanY = rangeY > 0.5
+                        ? Math.max(-1, Math.min(1, this._cropDrag.startPanY + (dy * 2) / rangeY))
+                        : 0;
+                    this._updateActiveDecoration({ panX: nextPanX, panY: nextPanY }, false, true);
+                }
+                return Clutter.EVENT_STOP;
+            }
+            if (type === Clutter.EventType.BUTTON_RELEASE) {
+                this._cropDrag = null;
+                this._removeCropStageDrag();
+                const dec = this._getActiveDecoration();
+                if (dec)
+                    this._scheduleDecorRecrop(dec.id, 10);
+                return Clutter.EVENT_STOP;
+            }
+            return Clutter.EVENT_PROPAGATE;
+        });
+    }
+
+    _removeCropStageDrag() {
+        if (this._cropStageCaptureId) {
+            try { global.stage.disconnect(this._cropStageCaptureId); } catch (_e) {}
+            this._cropStageCaptureId = 0;
+        }
+    }
+
+    _scheduleDecorRecrop(decorId, delayMs = 75) {
+        if (this._decorCropDebounceId) {
+            GLib.source_remove(this._decorCropDebounceId);
+            this._decorCropDebounceId = 0;
+        }
+        this._decorCropDebounceId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, delayMs, () => {
+            this._decorCropDebounceId = 0;
+            if (this._destroyed || !this._themeManager)
+                return GLib.SOURCE_REMOVE;
+            const decors = this._themeManager.getTheme().decorations || [];
+            const idx = decors.findIndex(d => d.id === decorId);
+            if (idx === -1)
+                return GLib.SOURCE_REMOVE;
+            const d = decors[idx];
+            const pix = this._loadSourcePixbuf(d.sourcePath);
+            const nextCache = renderDecorationCrop(d, pix);
+            if (nextCache && nextCache !== d.cachePath) {
+                decors[idx] = { ...d, cachePath: nextCache };
+                this._themeManager.updateTheme({ decorations: decors });
+            }
+            return GLib.SOURCE_REMOVE;
+        });
+    }
+
+    _pickDecorationPicture() {
+        if (this._pickingDecorationFile)
+            return;
+        this._pickingDecorationFile = true;
+        try {
+            const proc = Gio.Subprocess.new(
+                [
+                    'zenity',
+                    '--file-selection',
+                    '--title=Choose Decoration Picture',
+                    '--file-filter=Images | *.png *.jpg *.jpeg *.webp *.gif *.bmp *.PNG *.JPG *.JPEG *.WEBP',
+                ],
+                Gio.SubprocessFlags.STDOUT_PIPE | Gio.SubprocessFlags.STDERR_PIPE
+            );
+            proc.communicate_utf8_async(null, null, (p, res) => {
+                this._pickingDecorationFile = false;
+                if (this._destroyed)
+                    return;
+                try {
+                    const [, stdout] = p.communicate_utf8_finish(res);
+                    const filePath = (stdout || '').trim();
+                    if (!filePath || !GLib.file_test(filePath, GLib.FileTest.IS_REGULAR))
+                        return;
+                    this._addDecorationFromFile(filePath);
+                } catch (_e) {}
+            });
+        } catch (e) {
+            this._pickingDecorationFile = false;
+            log(`[LiquidIsland] Failed to open file chooser: ${e.message}`);
+        }
+    }
+
+    _addDecorationFromFile(filePath) {
+        if (!this._themeManager)
+            return;
+        const pix = this._loadSourcePixbuf(filePath);
+        const id = `dec_${Date.now()}`;
+        const dec = {
+            id,
+            sourcePath: filePath,
+            cachePath: '',
+            ratio: '1:1',
+            position: 'left',
+            zoom: 1.0,
+            panX: 0.0,
+            panY: 0.0,
+            size: 110,
+            radius: 18,
+            opacity: 1.0,
+            offsetX: 0,
+            offsetY: 0,
+        };
+        dec.cachePath = renderDecorationCrop(dec, pix);
+        const decors = this._themeManager.getTheme().decorations || [];
+        decors.push(dec);
+        this._activeDecorId = id;
+        this._themeManager.updateTheme({ decorations: decors });
+        if (!this._expanded)
+            this.expand();
+        this._setViewMode('theme');
+        this._setThemeEditorTab('decor');
+    }
+
+    _updateActiveDecoration(patch, refreshChips = false, recrop = false) {
+        if (!this._themeManager)
+            return;
+        const decors = this._themeManager.getTheme().decorations || [];
+        const idx = decors.findIndex(d => d.id === this._activeDecorId);
+        if (idx === -1)
+            return;
+        const updated = { ...decors[idx], ...patch };
+        decors[idx] = updated;
+        this._themeManager.updateTheme({ decorations: decors });
+        if (refreshChips)
+            this._syncDecorEditor();
+        else
+            this._updateCropPreview(updated);
+        if (recrop)
+            this._scheduleDecorRecrop(updated.id, this._cropDrag ? 90 : 35);
+    }
+
+    _deleteActiveDecoration() {
+        if (!this._themeManager || !this._activeDecorId)
+            return;
+        const decors = this._themeManager.getTheme().decorations || [];
+        const target = decors.find(d => d.id === this._activeDecorId);
+        if (target && target.cachePath && GLib.file_test(target.cachePath, GLib.FileTest.IS_REGULAR)) {
+            try { Gio.File.new_for_path(target.cachePath).delete(null); } catch (_e) {}
+        }
+        const next = decors.filter(d => d.id !== this._activeDecorId);
+        this._activeDecorId = next.length > 0 ? next[0].id : null;
+        this._cropLastSource = null;
+        this._themeManager.updateTheme({ decorations: next });
+        this._syncDecorEditor();
+    }
+
+    _syncDecorActors() {
+        if (!this._decorLayer || !this._themeManager || this._destroyed)
+            return;
+        const decors = this._themeManager.getTheme().decorations || [];
+        const activeIds = new Set(decors.map(d => d.id));
+
+        for (const [id, entry] of this._decorActors.entries()) {
+            if (!activeIds.has(id)) {
+                entry.bin.destroy();
+                this._decorActors.delete(id);
+            }
+        }
+
+        decors.forEach((d) => {
+            let entry = this._decorActors.get(d.id);
+            if (!entry) {
+                const bin = new St.Bin({
+                    name: 'liquidIslandDecorItem',
+                    style_class: 'island-decor-item',
+                    reactive: false,
+                });
+                this._decorLayer.add_child(bin);
+                entry = { bin, lastCachePath: '' };
+                this._decorActors.set(d.id, entry);
+            }
+
+            const [dw, dh] = getDecorationDimensions(d.ratio, d.size);
+            entry.bin.set_size(dw, dh);
+            entry.bin.opacity = Math.round(d.opacity * 255);
+
+            let imgPath = d.cachePath;
+            if ((!imgPath || !GLib.file_test(imgPath, GLib.FileTest.IS_REGULAR)) && d.sourcePath)
+                imgPath = renderDecorationCrop(d, this._loadSourcePixbuf(d.sourcePath));
+
+            const bgCss = (imgPath && GLib.file_test(imgPath, GLib.FileTest.IS_REGULAR))
+                ? `background-image: url("${Gio.File.new_for_path(imgPath).get_uri()}"); background-size: cover;`
+                : '';
+            entry.bin.set_style(`border-radius: ${d.radius}px; ${bgCss}`);
+        });
+
+        this._decorLayer.visible = this._expanded && decors.length > 0;
+        this._syncDecorPositions();
+    }
+
+    _syncDecorPositions() {
+        if (!this._decorLayer || !this._island || !this._themeManager || this._destroyed)
+            return;
+        const decors = this._themeManager.getTheme().decorations || [];
+        if (decors.length === 0)
+            return;
+        const mon = Main.layoutManager.primaryMonitor;
+        if (!mon)
+            return;
+
+        const [ix, iy] = this._island.get_transformed_position();
+        const [iw, ih] = this._island.get_transformed_size();
+        if (iw <= 0 || ih <= 0)
+            return;
+
+        const gap = 12;
+        const pad = 10;
+        const minX = mon.x + 6;
+        const maxXBase = mon.x + mon.width - 6;
+        const minY = mon.y + 6;
+        const maxYBase = mon.y + mon.height - 6;
+
+        const clampBox = (x, y, w, h) => [
+            Math.max(minX, Math.min(maxXBase - w, x)),
+            Math.max(minY, Math.min(maxYBase - h, y)),
+        ];
+
+        const overlaps = (ax, ay, aw, ah, b, margin) =>
+            ax < b.x + b.w + margin &&
+            ax + aw + margin > b.x &&
+            ay < b.y + b.h + margin &&
+            ay + ah + margin > b.y;
+
+        const placed = [{ x: ix, y: iy, w: iw, h: ih }];
+
+        decors.forEach((d) => {
+            const entry = this._decorActors.get(d.id);
+            if (!entry)
+                return;
+            const [dw, dh] = getDecorationDimensions(d.ratio, d.size);
+            let tx, ty;
+            if (d.position === 'right') {
+                tx = ix + iw + gap + d.offsetX;
+                ty = iy + Math.round((ih - dh) / 2) + d.offsetY;
+            } else if (d.position === 'bottom') {
+                tx = ix + Math.round((iw - dw) / 2) + d.offsetX;
+                ty = iy + ih + gap + d.offsetY;
+            } else {
+                tx = ix - gap - dw + d.offsetX;
+                ty = iy + Math.round((ih - dh) / 2) + d.offsetY;
+            }
+
+            let [dx, dy] = clampBox(tx, ty, dw, dh);
+
+            // Gravity snap: resolve any overlap with the island or earlier decorations
+            for (let pass = 0; pass < placed.length * 2 + 2; pass++) {
+                const blocker = placed.find(p => overlaps(dx, dy, dw, dh, p, pad));
+                if (!blocker)
+                    break;
+
+                const candidates = [
+                    { x: blocker.x - pad - dw, y: dy, bias: d.position === 'left' ? 0 : 20 },
+                    { x: blocker.x + blocker.w + pad, y: dy, bias: d.position === 'right' ? 0 : 20 },
+                    { x: dx, y: blocker.y + blocker.h + pad, bias: d.position === 'bottom' ? 0 : 10 },
+                    { x: dx, y: blocker.y - pad - dh, bias: 25 },
+                ];
+
+                let best = null;
+                let bestScore = Infinity;
+                for (const c of candidates) {
+                    const [cx, cy] = clampBox(c.x, c.y, dw, dh);
+                    if (placed.some(p => overlaps(cx, cy, dw, dh, p, pad)))
+                        continue;
+                    const dist = Math.hypot(cx - tx, cy - ty) + c.bias;
+                    if (dist < bestScore) {
+                        bestScore = dist;
+                        best = [cx, cy];
+                    }
+                }
+
+                if (best) {
+                    [dx, dy] = best;
+                    break;
+                } else {
+                    // Fallback nudge along primary gravity direction
+                    if (d.position === 'left')
+                        dx = blocker.x - pad - dw;
+                    else if (d.position === 'right')
+                        dx = blocker.x + blocker.w + pad;
+                    else
+                        dy = blocker.y + blocker.h + pad;
+                    [dx, dy] = clampBox(dx, dy, dw, dh);
+                }
+            }
+
+            placed.push({ x: dx, y: dy, w: dw, h: dh });
+            entry.bin.set_position(Math.round(dx), Math.round(dy));
+        });
     }
 
     _applyTheme() {
@@ -1466,6 +2308,7 @@ var DynamicIsland = class DynamicIsland {
             if (this._blurActor.visible !== showBlur)
                 this._blurActor.visible = showBlur;
         }
+        this._syncDecorActors();
     }
 
     _createTogglePill(iconName, text, onClick) {
@@ -2212,6 +3055,21 @@ var DynamicIsland = class DynamicIsland {
             mode: Clutter.AnimationMode.EASE_OUT_QUAD,
         });
 
+        const decors = this._themeManager ? (this._themeManager.getTheme().decorations || []) : [];
+        if (this._decorLayer) {
+            this._decorLayer.remove_all_transitions();
+            this._decorLayer.visible = decors.length > 0;
+            if (decors.length > 0) {
+                this._decorLayer.opacity = 0;
+                this._syncDecorPositions();
+                this._decorLayer.ease({
+                    opacity: 255,
+                    duration: Math.max(120, Math.round(duration * 0.7)),
+                    mode: Clutter.AnimationMode.EASE_OUT_QUAD,
+                });
+            }
+        }
+
         this._reposition();
         this._installOutsideDismiss();
     }
@@ -2221,6 +3079,8 @@ var DynamicIsland = class DynamicIsland {
             return;
         this._expanded = false;
         this._animating = true;
+        this._cropDrag = null;
+        this._removeCropStageDrag();
         this._removeOutsideDismiss();
 
         const startW = this._island.width > 0 ? this._island.width : EXPANDED_WIDTH;
@@ -2238,6 +3098,19 @@ var DynamicIsland = class DynamicIsland {
                     this._expandedBody.visible = false;
             },
         });
+
+        if (this._decorLayer && this._decorLayer.visible) {
+            this._decorLayer.remove_all_transitions();
+            this._decorLayer.ease({
+                opacity: 0,
+                duration: Math.min(110, Math.round(duration * 0.38)),
+                mode: Clutter.AnimationMode.EASE_OUT_QUAD,
+                onComplete: () => {
+                    if (!this._expanded && !this._destroyed && this._decorLayer)
+                        this._decorLayer.visible = false;
+                },
+            });
+        }
 
         this._island.remove_all_transitions();
         this._island.set_size(startW, startH);
@@ -2452,6 +3325,8 @@ var DynamicIsland = class DynamicIsland {
             }
 
             if (type === Clutter.EventType.BUTTON_PRESS) {
+                if (this._pickingDecorationFile || this._cropDrag)
+                    return Clutter.EVENT_PROPAGATE;
                 const [ex, ey] = event.get_coords();
                 if (this._hexModalGrab && this._hexEntry) {
                     const [hx, hy] = this._hexEntry.get_transformed_position();
@@ -2468,7 +3343,7 @@ var DynamicIsland = class DynamicIsland {
 
         // 2. Collapse if user switches focus to another window
         this._focusWindowSignalId = global.display.connect('notify::focus-window', () => {
-            if (this._expanded && !this._isScreenshotUiOpen())
+            if (this._expanded && !this._isScreenshotUiOpen() && !this._pickingDecorationFile)
                 this.collapse();
         });
 
@@ -2485,7 +3360,7 @@ var DynamicIsland = class DynamicIsland {
                 this._pointerPollId = 0;
                 return GLib.SOURCE_REMOVE;
             }
-            if (this._isScreenshotUiOpen())
+            if (this._isScreenshotUiOpen() || this._pickingDecorationFile || this._cropDrag)
                 return GLib.SOURCE_CONTINUE;
 
             const [px, py, mods] = global.get_pointer();
@@ -2648,6 +3523,18 @@ var DynamicIsland = class DynamicIsland {
 
     destroy() {
         this._destroyed = true;
+        this._removeCropStageDrag();
+        if (this._decorCropDebounceId) {
+            GLib.source_remove(this._decorCropDebounceId);
+            this._decorCropDebounceId = 0;
+        }
+        this._decorPixbufCache.clear();
+        if (this._decorLayer) {
+            Main.layoutManager.removeChrome(this._decorLayer);
+            this._decorLayer.destroy();
+            this._decorLayer = null;
+        }
+        this._decorActors.clear();
         if (this._acctDbusSubId) {
             try { Gio.DBus.system.signal_unsubscribe(this._acctDbusSubId); } catch (_e) {}
             this._acctDbusSubId = 0;

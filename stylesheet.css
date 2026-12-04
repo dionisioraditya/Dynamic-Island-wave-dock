@@ -526,6 +526,46 @@
     opacity: 0.92;
 }
 
+.decor-del-btn {
+    padding: 5px 8px;
+    border-radius: 999px;
+    background-color: rgba(239, 68, 68, 0.28);
+    margin-right: 6px;
+}
+
+.decor-del-btn:hover {
+    background-color: rgba(239, 68, 68, 0.65);
+}
+
+.decor-empty-label {
+    padding: 22px 14px;
+    font-size: 11.5px;
+    opacity: 0.72;
+    text-align: center;
+}
+
+.decor-crop-tray {
+    padding: 8px 10px;
+    border-radius: 14px;
+    background-color: rgba(0, 0, 0, 0.24);
+}
+
+.decor-crop-frame {
+    border: 1px solid rgba(255, 255, 255, 0.42);
+    border-radius: 8px;
+    background-color: rgba(0, 0, 0, 0.35);
+}
+
+.decor-crop-hint {
+    font-size: 10px;
+    opacity: 0.68;
+}
+
+.island-decor-item {
+    border: 1px solid rgba(255, 255, 255, 0.22);
+    box-shadow: none;
+}
+
 /* ==========================================================================
    2-Column Calendar & Notifications Sub-view
    ========================================================================== */

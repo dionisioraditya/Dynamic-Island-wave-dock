@@ -1,10 +1,11 @@
 'use strict';
 
-const { Clutter, Gio, GLib, GObject } = imports.gi;
+const { Clutter, GdkPixbuf, Gio, GLib, GObject } = imports.gi;
 const Signals = imports.signals;
 
 const CONFIG_DIR = GLib.build_filenamev([GLib.get_user_config_dir(), 'liquid-island-shell']);
 const CONFIG_FILE = GLib.build_filenamev([CONFIG_DIR, 'theme.json']);
+var DECORATIONS_DIR = GLib.build_filenamev([CONFIG_DIR, 'decorations']);
 
 var THEME_PRESETS = [
     { name: 'Frosted', h: 215, s: 15, l: 90 },
@@ -26,10 +27,98 @@ var DEFAULT_THEME = {
     color1: { h: 215, s: 15, l: 90 },
     color2: { h: 222, s: 26, l: 14 },
     fontColor: { h: 210, s: 40, l: 98 },
+    decorations: [],
 };
 
 function clamp(val, min, max) {
     return Math.max(min, Math.min(max, val));
+}
+
+var ASPECT_RATIOS = ['1:1', '4:3', '16:9', '9:16'];
+var DECOR_POSITIONS = ['left', 'right', 'bottom'];
+
+function getDecorationDimensions(ratio, size) {
+    const s = clamp(Math.round(Number(size ?? 110)), 48, 500);
+    if (ratio === '4:3')
+        return [s, Math.round(s * 3 / 4)];
+    if (ratio === '16:9')
+        return [s, Math.round(s * 9 / 16)];
+    if (ratio === '9:16')
+        return [Math.round(s * 9 / 16), s];
+    return [s, s];
+}
+
+function cloneDecoration(d, idx = 0) {
+    const ratio = ASPECT_RATIOS.includes(d?.ratio) ? d.ratio : '1:1';
+    const position = DECOR_POSITIONS.includes(d?.position) ? d.position : 'left';
+    return {
+        id: String(d?.id || `dec_${Date.now()}_${idx}`),
+        sourcePath: String(d?.sourcePath || ''),
+        cachePath: String(d?.cachePath || ''),
+        ratio,
+        position,
+        zoom: clamp(Number(d?.zoom ?? 1.0), 1.0, 3.0),
+        panX: clamp(Number(d?.panX ?? 0.0), -1.0, 1.0),
+        panY: clamp(Number(d?.panY ?? 0.0), -1.0, 1.0),
+        size: clamp(Math.round(Number(d?.size ?? 110)), 48, 500),
+        radius: clamp(Math.round(Number(d?.radius ?? 18)), 0, 90),
+        opacity: clamp(Number(d?.opacity ?? 1.0), 0.20, 1.0),
+        offsetX: clamp(Math.round(Number(d?.offsetX ?? (d?.position === 'bottom' ? d?.offset : 0) ?? 0)), -240, 240),
+        offsetY: clamp(Math.round(Number(d?.offsetY ?? (d?.position !== 'bottom' ? d?.offset : 0) ?? 0)), -240, 240),
+    };
+}
+
+function renderDecorationCrop(dec, loadedPixbuf = null) {
+    if (!dec || !dec.sourcePath || !GLib.file_test(dec.sourcePath, GLib.FileTest.IS_REGULAR))
+        return dec?.cachePath || '';
+    try {
+        GLib.mkdir_with_parents(DECORATIONS_DIR, 0o755);
+        let pix = loadedPixbuf;
+        if (!pix) {
+            pix = GdkPixbuf.Pixbuf.new_from_file(dec.sourcePath);
+            pix = pix.apply_embedded_orientation() || pix;
+        }
+        const origW = pix.get_width();
+        const origH = pix.get_height();
+        if (origW <= 0 || origH <= 0)
+            return dec.cachePath || '';
+
+        const [dw, dh] = getDecorationDimensions(dec.ratio, dec.size);
+        const ratio = dw / dh;
+
+        let baseW, baseH;
+        if (origW / origH > ratio) {
+            baseH = origH;
+            baseW = origH * ratio;
+        } else {
+            baseW = origW;
+            baseH = origW / ratio;
+        }
+
+        const cropW = clamp(Math.round(baseW / dec.zoom), 2, origW);
+        const cropH = clamp(Math.round(baseH / dec.zoom), 2, origH);
+        const slackX = Math.max(0, origW - cropW);
+        const slackY = Math.max(0, origH - cropH);
+        const sx = clamp(Math.round(slackX * (0.5 - dec.panX * 0.5)), 0, origW - cropW);
+        const sy = clamp(Math.round(slackY * (0.5 - dec.panY * 0.5)), 0, origH - cropH);
+
+        const sub = pix.new_subpixbuf(sx, sy, cropW, cropH);
+        const outW = Math.min(1000, dw * 2);
+        const outH = Math.min(1000, dh * 2);
+        const scaled = sub.scale_simple(outW, outH, GdkPixbuf.InterpType.BILINEAR);
+
+        const nextName = `decor_${dec.id}_${GLib.get_monotonic_time()}.png`;
+        const nextPath = GLib.build_filenamev([DECORATIONS_DIR, nextName]);
+        scaled.savev(nextPath, 'png', [], []);
+
+        if (dec.cachePath && dec.cachePath !== nextPath && GLib.file_test(dec.cachePath, GLib.FileTest.IS_REGULAR)) {
+            try { Gio.File.new_for_path(dec.cachePath).delete(null); } catch (_e) {}
+        }
+        return nextPath;
+    } catch (e) {
+        log(`[LiquidIsland] Failed to crop decoration: ${e.message}`);
+        return dec.cachePath || '';
+    }
 }
 
 function cloneTheme(t) {
@@ -56,6 +145,9 @@ function cloneTheme(t) {
             s: clamp(Math.round(Number(t.fontColor?.s ?? DEFAULT_THEME.fontColor.s)), 0, 100),
             l: clamp(Math.round(Number(t.fontColor?.l ?? DEFAULT_THEME.fontColor.l)), 0, 100),
         },
+        decorations: Array.isArray(t.decorations)
+            ? t.decorations.map((d, i) => cloneDecoration(d, i))
+            : [],
     };
 }
 
@@ -195,13 +287,15 @@ var ThemeManager = class ThemeManager {
             color1: partial.color1 ? { ...this._theme.color1, ...partial.color1 } : this._theme.color1,
             color2: partial.color2 ? { ...this._theme.color2, ...partial.color2 } : this._theme.color2,
             fontColor: partial.fontColor ? { ...this._theme.fontColor, ...partial.fontColor } : this._theme.fontColor,
+            decorations: Array.isArray(partial.decorations) ? partial.decorations : this._theme.decorations,
         });
         this.emit('changed');
         this._scheduleSave();
     }
 
     reset() {
-        this._theme = cloneTheme(DEFAULT_THEME);
+        const preservedDecorations = this._theme.decorations || [];
+        this._theme = cloneTheme({ ...DEFAULT_THEME, decorations: preservedDecorations });
         this.emit('changed');
         this._scheduleSave();
     }
