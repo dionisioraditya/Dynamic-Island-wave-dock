@@ -63,13 +63,12 @@
 .island-clock-label {
     font-size: 12.5px;
     font-weight: 700;
-    color: #ffffff;
 }
 
 .island-date-label {
     font-size: 11.5px;
     font-weight: 500;
-    color: rgba(245, 248, 255, 0.85);
+    opacity: 0.85;
 }
 
 .island-mini-media {
@@ -153,7 +152,7 @@
 }
 
 .island-status-icon {
-    color: rgba(250, 252, 255, 0.94);
+    opacity: 0.94;
 }
 
 .island-notif-icon {
@@ -167,7 +166,7 @@
 .island-bat-text {
     font-size: 11px;
     font-weight: 600;
-    color: rgba(250, 252, 255, 0.92);
+    opacity: 0.92;
 }
 
 /* Expanded Card Body */
@@ -197,13 +196,13 @@
 }
 
 .island-exp-cal-icon {
-    color: rgba(245, 248, 255, 0.85);
+    opacity: 0.85;
 }
 
 .island-exp-date {
     font-size: 12px;
     font-weight: 600;
-    color: rgba(245, 248, 255, 0.92);
+    opacity: 0.92;
 }
 
 .island-header-action-btn.has-notif {
@@ -215,7 +214,6 @@
     padding: 6px;
     border-radius: 999px;
     background-color: rgba(255, 255, 255, 0.14);
-    color: #f5f8fc;
 }
 
 .island-header-action-btn:hover {
@@ -277,12 +275,11 @@
 .island-media-title {
     font-size: 12.5px;
     font-weight: 700;
-    color: #ffffff;
 }
 
 .island-media-artist {
     font-size: 11px;
-    color: rgba(240, 245, 255, 0.78);
+    opacity: 0.78;
 }
 
 .island-media-controls {
@@ -339,13 +336,12 @@
 .island-profile-name {
     font-size: 12.5px;
     font-weight: 700;
-    color: #ffffff;
 }
 
 .island-profile-sub {
     font-size: 10.5px;
     font-weight: 500;
-    color: rgba(240, 245, 255, 0.72);
+    opacity: 0.72;
 }
 
 .island-toggles-col {
@@ -360,7 +356,6 @@
     padding: 8px 10px;
     border-radius: 14px;
     background-color: rgba(255, 255, 255, 0.14);
-    color: rgba(245, 248, 255, 0.94);
 }
 
 .island-toggle-pill:hover {
@@ -395,14 +390,14 @@
 }
 
 .island-slider-icon {
-    color: rgba(248, 250, 255, 0.92);
+    opacity: 0.92;
 }
 
 .island-slider-pct {
     min-width: 36px;
     font-size: 11px;
     font-weight: 600;
-    color: rgba(240, 245, 255, 0.88);
+    opacity: 0.88;
     text-align: right;
 }
 
@@ -420,7 +415,6 @@
 .theme-section-label {
     font-size: 11.5px;
     font-weight: 600;
-    color: #f8fafc;
 }
 
 .theme-slide-switch {
@@ -467,7 +461,6 @@
 .theme-slot-label {
     font-size: 11px;
     font-weight: 600;
-    color: #ffffff;
 }
 
 .theme-reset-btn {
@@ -476,7 +469,6 @@
     background-color: rgba(255, 255, 255, 0.14);
     font-size: 11px;
     font-weight: 600;
-    color: #f8fafc;
 }
 
 .theme-reset-btn:hover {
@@ -531,7 +523,7 @@
     min-width: 50px;
     font-size: 11px;
     font-weight: 600;
-    color: rgba(248, 250, 255, 0.92);
+    opacity: 0.92;
 }
 
 /* ==========================================================================
@@ -561,13 +553,13 @@
 }
 
 .island-notif-empty-icon {
-    color: rgba(255, 255, 255, 0.45);
+    opacity: 0.45;
 }
 
 .island-notif-empty-text {
     font-size: 12px;
     font-weight: 600;
-    color: rgba(255, 255, 255, 0.55);
+    opacity: 0.55;
 }
 
 .island-notif-card {
@@ -578,25 +570,23 @@
 }
 
 .island-notif-app-icon {
-    color: #ffffff;
 }
 
 .island-notif-title {
     font-size: 12px;
     font-weight: 700;
-    color: #ffffff;
 }
 
 .island-notif-body {
     font-size: 11px;
-    color: rgba(240, 245, 255, 0.78);
+    opacity: 0.78;
 }
 
 .island-notif-close-btn {
     padding: 4px;
     border-radius: 999px;
     background-color: rgba(255, 255, 255, 0.10);
-    color: rgba(255, 255, 255, 0.85);
+    opacity: 0.85;
 }
 
 .island-notif-close-btn:hover {
@@ -629,7 +619,6 @@
     padding: 4px 6px;
     border-radius: 999px;
     background-color: rgba(255, 255, 255, 0.10);
-    color: #ffffff;
 }
 
 .island-cal-nav-btn:hover {
@@ -648,7 +637,6 @@
 .island-cal-month-label {
     font-size: 12.5px;
     font-weight: 700;
-    color: #ffffff;
 }
 
 .island-cal-weekdays {
@@ -658,7 +646,7 @@
 .island-cal-weekday-lbl {
     font-size: 10.5px;
     font-weight: 700;
-    color: rgba(230, 238, 250, 0.65);
+    opacity: 0.65;
 }
 
 .island-cal-grid {
@@ -680,7 +668,7 @@
 }
 
 .island-cal-day-btn.other-month .island-cal-day-num {
-    color: rgba(255, 255, 255, 0.35);
+    opacity: 0.35;
 }
 
 .island-cal-day-btn.selected {
@@ -696,7 +684,6 @@
 .island-cal-day-num {
     font-size: 11px;
     font-weight: 600;
-    color: #ffffff;
 }
 
 .island-cal-event-dot {
@@ -717,7 +704,7 @@
 .island-cal-events-header {
     font-size: 11px;
     font-weight: 700;
-    color: rgba(235, 242, 255, 0.78);
+    opacity: 0.78;
 }
 
 .island-cal-events-list {
@@ -726,7 +713,7 @@
 
 .island-cal-event-empty {
     font-size: 11px;
-    color: rgba(255, 255, 255, 0.55);
+    opacity: 0.55;
 }
 
 .island-cal-event-row {
@@ -742,12 +729,11 @@
 .island-cal-event-title {
     font-size: 11.5px;
     font-weight: 600;
-    color: #ffffff;
 }
 
 .island-cal-event-time {
     font-size: 10px;
-    color: rgba(235, 242, 255, 0.72);
+    opacity: 0.72;
 }
 
 /* ==========================================================================
@@ -762,7 +748,6 @@
     padding: 9px 12px;
     border-radius: 13px;
     background-color: rgba(255, 255, 255, 0.12);
-    color: #f8fafc;
 }
 
 .island-power-row:hover {
@@ -788,11 +773,10 @@
 .island-power-label {
     font-size: 12px;
     font-weight: 600;
-    color: #ffffff;
 }
 
 .island-power-chevron {
-    color: rgba(255, 255, 255, 0.55);
+    opacity: 0.55;
 }
 
 /* ==========================================================================

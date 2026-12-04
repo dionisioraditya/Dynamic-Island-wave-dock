@@ -939,7 +939,7 @@ var DynamicIsland = class DynamicIsland {
         this._gradientSwitch = this._createSlideSwitch(true, (state) => {
             if (this._updatingThemeUI)
                 return;
-            if (!state)
+            if (!state && this._activeColorSlot === 'color2')
                 this._activeColorSlot = 'color1';
             this._themeManager.updateTheme({ gradient: state });
             this._syncThemeEditor();
@@ -952,8 +952,10 @@ var DynamicIsland = class DynamicIsland {
         });
         this._slot1Btn = this._createSlotButton('Top', 'color1');
         this._slot2Btn = this._createSlotButton('Bottom', 'color2');
+        this._fontSlotBtn = this._createSlotButton('Font', 'fontColor');
         this._slotBox.add_child(this._slot1Btn.btn);
         this._slotBox.add_child(this._slot2Btn.btn);
+        this._slotBox.add_child(this._fontSlotBtn.btn);
 
         const modeSpacer = new St.Widget({ x_expand: true });
 
@@ -1370,8 +1372,10 @@ var DynamicIsland = class DynamicIsland {
             return;
         const c1Css = this._themeManager.getColorCss('color1', 1.0);
         const c2Css = this._themeManager.getColorCss('color2', 1.0);
+        const fCss = this._themeManager.getColorCss('fontColor', 1.0);
         this._slot1Btn.dot.style = `background-color: ${c1Css};`;
         this._slot2Btn.dot.style = `background-color: ${c2Css};`;
+        this._fontSlotBtn.dot.style = `background-color: ${fCss};`;
         if (!this._editingHex && this._hexEntry)
             this._hexEntry.text = this._themeManager.getColorHex(this._activeColorSlot);
     }
@@ -1383,7 +1387,9 @@ var DynamicIsland = class DynamicIsland {
         try {
             const t = this._themeManager.getTheme();
             this._gradientSwitch.setState(t.gradient);
-            this._slotBox.visible = t.gradient;
+            this._slotBox.visible = true;
+            this._slot1Btn.label.text = t.gradient ? 'Top' : 'Bg';
+            this._slot2Btn.btn.visible = t.gradient;
 
             this._bounceSwitch.setState(t.bounce);
             this._bounceStyleBox.visible = t.bounce;
@@ -1395,16 +1401,18 @@ var DynamicIsland = class DynamicIsland {
                 this._bounceBtn.remove_style_class_name('active');
             }
 
-            if (!t.gradient)
+            if (!t.gradient && this._activeColorSlot === 'color2')
                 this._activeColorSlot = 'color1';
 
-            if (this._activeColorSlot === 'color1') {
+            this._slot1Btn.btn.remove_style_class_name('active');
+            this._slot2Btn.btn.remove_style_class_name('active');
+            this._fontSlotBtn.btn.remove_style_class_name('active');
+            if (this._activeColorSlot === 'color1')
                 this._slot1Btn.btn.add_style_class_name('active');
-                this._slot2Btn.btn.remove_style_class_name('active');
-            } else {
-                this._slot1Btn.btn.remove_style_class_name('active');
+            else if (this._activeColorSlot === 'color2')
                 this._slot2Btn.btn.add_style_class_name('active');
-            }
+            else
+                this._fontSlotBtn.btn.add_style_class_name('active');
 
             const activeColor = t[this._activeColorSlot];
             this._alphaSlider.slider.value = (t.transparency - 0.10) / 0.85;

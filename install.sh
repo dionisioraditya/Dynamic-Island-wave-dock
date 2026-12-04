@@ -18,6 +18,10 @@ cp "$SRC_DIR/metadata.json" \
    "$SRC_DIR/stylesheet.css" \
    "$DEST/"
 
+if [ -d "$SRC_DIR/sounds" ]; then
+    cp -r "$SRC_DIR/sounds" "$DEST/"
+fi
+
 gnome-extensions enable "$UUID" 2>/dev/null || true
 
 echo "Installed to $DEST"

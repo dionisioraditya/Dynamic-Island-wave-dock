@@ -25,6 +25,7 @@ var DEFAULT_THEME = {
     animDuration: 320,
     color1: { h: 215, s: 15, l: 90 },
     color2: { h: 222, s: 26, l: 14 },
+    fontColor: { h: 210, s: 40, l: 98 },
 };
 
 function clamp(val, min, max) {
@@ -49,6 +50,11 @@ function cloneTheme(t) {
             h: clamp(Math.round(Number(t.color2?.h ?? DEFAULT_THEME.color2.h)), 0, 360),
             s: clamp(Math.round(Number(t.color2?.s ?? DEFAULT_THEME.color2.s)), 0, 100),
             l: clamp(Math.round(Number(t.color2?.l ?? DEFAULT_THEME.color2.l)), 0, 100),
+        },
+        fontColor: {
+            h: clamp(Math.round(Number(t.fontColor?.h ?? DEFAULT_THEME.fontColor.h)), 0, 360),
+            s: clamp(Math.round(Number(t.fontColor?.s ?? DEFAULT_THEME.fontColor.s)), 0, 100),
+            l: clamp(Math.round(Number(t.fontColor?.l ?? DEFAULT_THEME.fontColor.l)), 0, 100),
         },
     };
 }
@@ -188,6 +194,7 @@ var ThemeManager = class ThemeManager {
             ...partial,
             color1: partial.color1 ? { ...this._theme.color1, ...partial.color1 } : this._theme.color1,
             color2: partial.color2 ? { ...this._theme.color2, ...partial.color2 } : this._theme.color2,
+            fontColor: partial.fontColor ? { ...this._theme.fontColor, ...partial.fontColor } : this._theme.fontColor,
         });
         this.emit('changed');
         this._scheduleSave();
@@ -199,14 +206,20 @@ var ThemeManager = class ThemeManager {
         this._scheduleSave();
     }
 
+    _getSlotHsl(slot) {
+        if (slot === 'color2')
+            return this._theme.color2;
+        if (slot === 'fontColor')
+            return this._theme.fontColor;
+        return this._theme.color1;
+    }
+
     getColorHex(slot) {
-        const hsl = slot === 'color2' ? this._theme.color2 : this._theme.color1;
-        return hslToHex(hsl);
+        return hslToHex(this._getSlotHsl(slot));
     }
 
     getColorCss(slot, alpha = 1.0) {
-        const hsl = slot === 'color2' ? this._theme.color2 : this._theme.color1;
-        return rgbaStr(hsl, alpha);
+        return rgbaStr(this._getSlotHsl(slot), alpha);
     }
 
     getIslandStyle(expanded, hovered) {
@@ -214,16 +227,17 @@ var ThemeManager = class ThemeManager {
         const baseAlpha = t.transparency;
         const boost = expanded ? 0.08 : (hovered ? 0.05 : 0.0);
         const mainAlpha = clamp(baseAlpha + boost, 0.10, 0.96);
+        const fontCss = `color: ${hslToHex(t.fontColor)};`;
 
         if (!t.gradient) {
-            return `background-color: ${rgbaStr(t.color1, mainAlpha)};`;
+            return `background-color: ${rgbaStr(t.color1, mainAlpha)}; ${fontCss}`;
         }
 
         const startAlpha = clamp(mainAlpha * 0.55, 0.08, 0.92);
         const endAlpha = mainAlpha;
         return `background-gradient-direction: vertical; ` +
                `background-gradient-start: ${rgbaStr(t.color1, startAlpha)}; ` +
-               `background-gradient-end: ${rgbaStr(t.color2, endAlpha)};`;
+               `background-gradient-end: ${rgbaStr(t.color2, endAlpha)}; ${fontCss}`;
     }
 
     getDockStyle(hovered) {
@@ -268,7 +282,7 @@ var ThemeManager = class ThemeManager {
     getTooltipStyle() {
         const t = this._theme;
         const mainAlpha = clamp(t.transparency, 0.10, 0.96);
-        const baseExtras = 'border-radius: 999px; border: 1px solid rgba(255, 255, 255, 0.22); box-shadow: none;';
+        const baseExtras = `color: ${hslToHex(t.fontColor)}; border-radius: 999px; border: 1px solid rgba(255, 255, 255, 0.22); box-shadow: none;`;
 
         if (!t.gradient) {
             return `background-color: ${rgbaStr(t.color1, mainAlpha)}; ${baseExtras}`;

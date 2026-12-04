@@ -1,6 +1,6 @@
 'use strict';
 
-const { Clutter, GLib, Shell, St } = imports.gi;
+const { Clutter, Gio, GLib, Shell, St } = imports.gi;
 const Cairo = imports.cairo;
 const Main = imports.ui.main;
 const Me = imports.misc.extensionUtils.getCurrentExtension();
@@ -25,6 +25,7 @@ var LiquidGlassDock = class LiquidGlassDock {
         this._splashes = new Set();
         this._uiGroupSignalId = 0;
         this._themeSignalId = 0;
+        this._clickSoundFile = Gio.File.new_for_path(`${Me.path}/sounds/dock-pop.ogg`);
 
         if (this._themeManager) {
             this._themeSignalId = this._themeManager.connect('changed', () => {
@@ -453,6 +454,7 @@ var LiquidGlassDock = class LiquidGlassDock {
                     if (iconActor) {
                         this._bounceDockIcon(iconActor);
                         this._spawnWaterSplash(iconActor);
+                        this._playClickSound();
                     }
                 }
             }
@@ -544,6 +546,16 @@ var LiquidGlassDock = class LiquidGlassDock {
                 });
             },
         });
+    }
+
+    _playClickSound() {
+        try {
+            if (!this._clickSoundFile || !this._clickSoundFile.query_exists(null))
+                return;
+            const player = global.display.get_sound_player();
+            if (player)
+                player.play_from_file(this._clickSoundFile, 'Dock icon click', null);
+        } catch (_e) {}
     }
 
     _spawnWaterSplash(iconActor) {
